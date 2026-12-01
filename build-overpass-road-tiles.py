@@ -1,4 +1,7 @@
-"""Download a Beijing Sixth Ring road snapshot and pack it into SmartMap tiles."""
+"""Legacy Sixth Ring Overpass exporter; use build-road-tiles.py for all Beijing.
+
+This corridor snapshot must not replace the full Beijing bundled dataset.
+"""
 import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor

@@ -22,6 +22,7 @@ struct RouteResult: Decodable {
         let longitude: Double
         let name: String?
         let matched: Bool
+        var reviewReason: String? = nil
         var sourceCategory: String? = nil
         var updatedAt: Date? = nil
 
@@ -72,6 +73,12 @@ struct RouteResult: Decodable {
     var trafficSignals: [Double]? = nil
     var segmentSeconds: [Double]? = nil
     var roadSections: [RoadSection]? = nil
+    var alternatives: [RouteResult]? = nil
+
+    var originGapNotice: String? {
+        guard let gap = originGapMeters, gap.isFinite, gap >= 80 else { return nil }
+        return "起点距可接入道路直线约 \(Int(gap.rounded())) 米"
+    }
 
     var destinationGapNotice: String? {
         guard let gap = destinationGapMeters, gap.isFinite, gap >= 80 else { return nil }
@@ -114,6 +121,9 @@ private struct RouteScreen: View {
     @State private var usingLiveOrigin = false
     @State private var requestedInitialLocation = false
     @State private var liveOriginFix: CurrentLocation.Fix?
+    // Coordinates survive endpoint swaps independently of their display labels.
+    @State private var originCoordinate: CustomRoute.Point?
+    @State private var destinationCoordinate: CustomRoute.Point?
     @State private var locateCameraRequest = 0
 #if targetEnvironment(simulator)
     @State private var origin = "北京市联想全球总部"
@@ -124,6 +134,7 @@ private struct RouteScreen: View {
     @AppStorage("smartmap.backgroundNavigation") private var backgroundNavigation = true
     @AppStorage("smartmap.tencentMapConsent") private var mapConsent = false
     @AppStorage("smartmap.nativeMapKey") private var nativeMapOverride = ""
+    @State private var selectedRouteIndex = 0
     @State private var result: RouteResult?
     @State private var task: Task<Void, Never>?
     @State private var error: String?
@@ -146,8 +157,9 @@ private struct RouteScreen: View {
         guard result == nil, task == nil, let field = focusedEndpoint else { return nil }
         let value = field == .origin ? origin : destination
         let selected = field == .origin ? originPlace : destinationPlace
+        let coordinate = field == .origin ? originCoordinate : destinationCoordinate
         let keyword = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty, selected == nil, field != .origin || liveOriginFix == nil,
+        guard !keyword.isEmpty, selected == nil, coordinate == nil, field != .origin || liveOriginFix == nil,
               keyword.range(of: #"^\s*[+-]?\d+(?:\.\d+)?\s*[,，]\s*[+-]?\d+(?:\.\d+)?\s*$"#,
                             options: .regularExpression) == nil else { return nil }
         return .init(field: field, keyword: keyword)
@@ -162,11 +174,15 @@ private struct RouteScreen: View {
     var body: some View {
         NavigationStack {
             if let result {
-                RouteOverview(result: result, mapKey: tencentMapKey, nativeKey: nativeMapKey, mapSession: mapSession,
+                let choices = Array((result.alternatives ?? [result]).prefix(2))
+                let selected = min(selectedRouteIndex, choices.count - 1)
+                let displayed = choices[selected]
+                RouteOverview(result: displayed, alternatives: choices, selectedIndex: selected,
+                              onSelect: { selectedRouteIndex = $0 }, mapKey: tencentMapKey, nativeKey: nativeMapKey, mapSession: mapSession,
                               location: location,
                               backgroundNavigation: backgroundNavigation,
                               rerouting: task != nil, rerouteError: error,
-                              onReroute: { reroute(result, from: $0) }) {
+                              onReroute: { reroute(displayed, from: $0) }) {
                     task?.cancel()
                     error = nil
                     self.result = nil
@@ -175,30 +191,34 @@ private struct RouteScreen: View {
                 TencentRoutePreview(route: nil, points: [], pose: location.latest.map(RoutePose.live),
                                     key: tencentMapKey, nativeKey: nativeMapKey, session: mapSession,
                                     followsLocation: location.wantsTracking,
-                                    recenterToken: locateCameraRequest)
-                    .overlay(alignment: .bottomTrailing) {
-                        Button(action: useCurrentOrigin) {
-                            Image(systemName: "location.fill")
-                                .font(.title3)
-                                .frame(width: 46, height: 46)
+                                    recenterToken: locateCameraRequest, extendsUnderSafeArea: true)
+                    .overlay(alignment: .topTrailing) {
+                        Button { showingSettings = true } label: {
+                            Image(systemName: "gearshape")
+                                .font(.title2)
+                                .frame(width: 48, height: 48)
                                 .background(.regularMaterial, in: Circle())
                         }
-                        .accessibilityLabel("使用当前位置")
-                        .accessibilityIdentifier("useCurrentLocation")
+                        .accessibilityLabel("设置")
                         .disabled(task != nil)
-                        .padding(14)
+                        .padding(16)
                     }
-                    .safeAreaInset(edge: .bottom, spacing: 0) { searchCard }
-                    .navigationTitle("SmartMap")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbarBackground(.hidden, for: .navigationBar)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("设置", systemImage: "gearshape") { showingSettings = true }
-                                .labelStyle(.iconOnly)
-                                .disabled(task != nil)
+                    .overlay(alignment: .bottom) {
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Button(action: useCurrentOrigin) {
+                                Image(systemName: "location.fill")
+                                    .font(.title3)
+                                    .frame(width: 46, height: 46)
+                                    .background(.regularMaterial, in: Circle())
+                            }
+                            .accessibilityLabel("使用当前位置")
+                            .accessibilityIdentifier("useCurrentLocation")
+                            .disabled(task != nil)
+                            .padding(14)
+                            searchCard
                         }
                     }
+                    .toolbar(.hidden, for: .navigationBar)
             }
         }
         .sheet(isPresented: $showingSettings) { settings }
@@ -210,14 +230,21 @@ private struct RouteScreen: View {
                 acceptCurrentOrigin(fix)
             } else if liveOriginFix != nil {
                 liveOriginFix = nil
+                originCoordinate = nil
                 origin = ""
             }
         }
-        .task(id: liveOriginFix?.point) {
-            guard let point = liveOriginFix?.point,
+        .task(id: originCoordinate) {
+            guard let point = originCoordinate, origin == "当前位置",
                   let address = try? await TencentRoadLabels.near(point, key: tencentMapKey).address,
-                  !Task.isCancelled, usingLiveOrigin, liveOriginFix?.point == point else { return }
+                  !Task.isCancelled, originCoordinate == point, origin == "当前位置" else { return }
             origin = address
+        }
+        .task(id: destinationCoordinate) {
+            guard let point = destinationCoordinate, destination == "当前位置",
+                  let address = try? await TencentRoadLabels.near(point, key: tencentMapKey).address,
+                  !Task.isCancelled, destinationCoordinate == point, destination == "当前位置" else { return }
+            destination = address
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
             location.setForeground(phase == .active)
@@ -234,6 +261,7 @@ private struct RouteScreen: View {
         focusedEndpoint = nil
         originPlace = nil
         usingLiveOrigin = true
+        originCoordinate = nil
         liveOriginFix = nil
         origin = ""
         locateCameraRequest += 1
@@ -244,12 +272,14 @@ private struct RouteScreen: View {
     private func acceptCurrentOrigin(_ fix: CurrentLocation.Fix) {
         guard liveOriginFix == nil, location.hasPreciseLocation, fix.isUsableForNavigation() else { return }
         liveOriginFix = fix
-        origin = fix.originText
+        originCoordinate = fix.point
+        origin = "当前位置"
     }
 
     private func setManualOrigin(_ text: String) {
         originPlace = nil
         usingLiveOrigin = false
+        originCoordinate = nil
         liveOriginFix = nil
         origin = text
     }
@@ -294,6 +324,7 @@ private struct RouteScreen: View {
             setManualOrigin(place.title)
             originPlace = place
         case .destination:
+            destinationCoordinate = nil
             destination = place.title
             destinationPlace = place
         }
@@ -355,6 +386,7 @@ private struct RouteScreen: View {
                             .accessibilityHidden(true)
                         TextField("终点", text: Binding(get: { destination }, set: {
                             destinationPlace = nil
+                            destinationCoordinate = nil
                             destination = $0
                         }))
                             .focused($focusedEndpoint, equals: .destination)
@@ -362,12 +394,16 @@ private struct RouteScreen: View {
                     }
                 }
                 Button("交换起终点", systemImage: "arrow.up.arrow.down") {
-                    let previous = liveOriginFix?.point.routeInput ?? origin
+                    let previous = origin
+                    let previousCoordinate = originCoordinate ?? liveOriginFix?.point
+                    let nextCoordinate = destinationCoordinate
                     let previousPlace = originPlace
                     let nextPlace = destinationPlace
                     setManualOrigin(destination)
                     originPlace = nextPlace
+                    originCoordinate = nextCoordinate
                     destination = previous
+                    destinationCoordinate = previousCoordinate
                     destinationPlace = previousPlace
                     focusedEndpoint = nil
                 }
@@ -444,6 +480,8 @@ private struct RouteScreen: View {
                     }
                 }
                 Section("地图数据") {
+                    Label("已内置北京全境离线路网", systemImage: "map")
+                        .font(.footnote).foregroundStyle(.secondary)
                     if updateTask != nil {
                         ProgressView("正在下载数据…")
                         Button("取消更新", role: .cancel) { updateTask?.cancel() }
@@ -515,8 +553,8 @@ private struct RouteScreen: View {
     }
 
     private func updateData(roads: Bool) {
-        let start = liveOriginFix?.originText ?? originPlace?.point?.routeInput ?? origin
-        let end = destinationPlace?.point?.routeInput ?? destination
+        let start = originCoordinate?.routeInput ?? liveOriginFix?.originText ?? originPlace?.point?.routeInput ?? origin
+        let end = destinationCoordinate?.routeInput ?? destinationPlace?.point?.routeInput ?? destination
         updateStatus = nil
         updateTask = Task {
             defer { updateTask = nil }
@@ -545,11 +583,12 @@ private struct RouteScreen: View {
 
     private func plan() {
         let originMotion = liveOriginFix.flatMap { $0.isUsableForNavigation() ? $0.motion : nil }
-        let originName = liveOriginFix.map { origin == $0.originText ? "当前位置" : origin } ?? originPlace?.title
+        let originName = originCoordinate != nil ? origin : originPlace?.title
         focusedEndpoint = nil
-        requestRoute(from: liveOriginFix?.originText ?? originPlace?.point?.routeInput ?? origin,
-                     to: destinationPlace?.point?.routeInput ?? destination,
-                     originMotion: originMotion, originName: originName, destinationName: destinationPlace?.title)
+        requestRoute(from: originCoordinate?.routeInput ?? liveOriginFix?.originText ?? originPlace?.point?.routeInput ?? origin,
+                     to: destinationCoordinate?.routeInput ?? destinationPlace?.point?.routeInput ?? destination,
+                     originMotion: originMotion, originName: originName,
+                     destinationName: destinationCoordinate != nil ? destination : destinationPlace?.title)
     }
 
     private func reroute(_ route: RouteResult, from fix: CurrentLocation.Fix) {
@@ -557,7 +596,7 @@ private struct RouteScreen: View {
         let destinationText = String(format: "%.6f, %.6f", locale: Locale(identifier: "en_US_POSIX"),
                                      destination.longitude, destination.latitude)
         requestRoute(from: fix.originText, to: destinationText,
-                     originMotion: fix.motion, destinationName: route.route.destinationName)
+                     originMotion: fix.motion, originName: "当前位置", destinationName: route.route.destinationName)
     }
 
     private func requestRoute(from: String, to: String, originMotion: [String: Double]?,
@@ -573,6 +612,14 @@ private struct RouteScreen: View {
                 var response = try JSONDecoder().decode(RouteResult.self, from: data)
                 if let originName { response.route.originName = originName }
                 if let destinationName { response.route.destinationName = destinationName }
+                if var choices = response.alternatives {
+                    for index in choices.indices {
+                        if let originName { choices[index].route.originName = originName }
+                        if let destinationName { choices[index].route.destinationName = destinationName }
+                    }
+                    response.alternatives = choices
+                }
+                selectedRouteIndex = 0
                 result = response
 
             } catch {
@@ -711,6 +758,9 @@ struct RouteTrack {
 
 private struct RouteOverview: View {
     let result: RouteResult
+    let alternatives: [RouteResult]
+    let selectedIndex: Int
+    let onSelect: (Int) -> Void
     let mapKey: String
     let nativeKey: String
     let mapSession: TencentMapSession
@@ -739,10 +789,13 @@ private struct RouteOverview: View {
     @Environment(\.openURL) private var openURL
     private let simulationSpeedKPH = 50.0
 
-    init(result: RouteResult, mapKey: String, nativeKey: String, mapSession: TencentMapSession, location: CurrentLocation,
+    init(result: RouteResult, alternatives: [RouteResult], selectedIndex: Int, onSelect: @escaping (Int) -> Void, mapKey: String, nativeKey: String, mapSession: TencentMapSession, location: CurrentLocation,
          backgroundNavigation: Bool, rerouting: Bool, rerouteError: String?, onReroute: @escaping (CurrentLocation.Fix) -> Void,
          onBack: @escaping () -> Void) {
         self.result = result
+        self.alternatives = alternatives
+        self.selectedIndex = selectedIndex
+        self.onSelect = onSelect
         self.mapKey = mapKey
         self.nativeKey = nativeKey
         self.mapSession = mapSession
@@ -1147,6 +1200,30 @@ private struct RouteOverview: View {
 
     private var routeCard: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if alternatives.count == 2 {
+                HStack(spacing: 10) {
+                    ForEach(alternatives.indices, id: \.self) { index in
+                        Button { onSelect(index) } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Label(index == 0 ? "推荐路线" : "方案 2",
+                                      systemImage: selectedIndex == index ? "checkmark.circle.fill" : "circle")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("约 \(max(1, Int(((alternatives[index].durationSeconds ?? 0) / 60).rounded()))) 分钟 · \(String(format: "%.1f", alternatives[index].distanceMeters / 1000)) 公里")
+                                    .font(.caption)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                            .background(selectedIndex == index ? NavigationPalette.accent.opacity(0.14) : Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("routeOption\(index)")
+                        .accessibilityAddTraits(selectedIndex == index ? .isSelected : [])
+                        .disabled(rerouting)
+                    }
+                }
+            } else {
+                Text("当前找到 1 条通过避让复核的可用路线")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Text(result.route.originName + " → " + result.route.destinationName)
                 .font(.subheadline.weight(.semibold)).lineLimit(2)
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -1164,6 +1241,10 @@ private struct RouteOverview: View {
                 }
             }.font(.footnote).foregroundStyle(.secondary)
             if let progress { junctionGuidance(at: progress, within: 350) }
+            if let notice = result.originGapNotice {
+                Label(notice, systemImage: "point.bottomleft.forward.to.point.topright.scurvepath")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if let notice = result.destinationGapNotice {
                 Label(notice, systemImage: "mappin.and.ellipse")
                     .font(.footnote)

@@ -61,3 +61,21 @@ test('bundled fallback does not mix in a partial downloaded shortcut', async () 
   assert.deepEqual(actual.route.coordinates, expected.route.coordinates);
   assert.equal(actual.distanceMeters, expected.distanceMeters);
 });
+
+
+test('Longyueyuan to Lenovo east campus returns two ranked local routes', async () => {
+  installAssets(JSON.parse(readFileSync('cardududu-cameras.json')).cameras);
+  globalThis.__smartMapRequest = () => assert.fail('named local endpoints must not call online routing');
+  const result = await planForIOS({ origin: '北京市龙跃苑四区', destination: '北京市联想全球总部东区' }, '');
+  assert.equal(result.alternatives.length, 2);
+  assert.deepEqual(result.route, result.alternatives[0].route);
+  assert.ok(result.alternatives.every(c => c.blockerCount === 0));
+  assert.notDeepEqual(result.alternatives[0].route.coordinates, result.alternatives[1].route.coordinates);
+  assert.equal(result.route.source, 'local');
+  assert.equal(result.route.originName, '北京市龙跃苑四区');
+  assert.equal(result.route.destinationName, '北京市联想全球总部东区');
+  assert.equal(result.destinationCoordinate.longitude, 116.274666);
+  assert.equal(result.destinationCoordinate.latitude, 40.047574);
+  assert.equal(result.blockerCount, 0);
+  assert.ok(result.originGapMeters <= 240 && result.destinationGapMeters <= 240);
+});

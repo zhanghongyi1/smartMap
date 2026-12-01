@@ -155,6 +155,7 @@ struct TencentRoutePreview: View {
     var headingUp = false
     var showsTraffic = false
     var recenterToken = 0
+    var extendsUnderSafeArea = false
 
     @ObservedObject private var roadFence = RoadFenceStore.shared
     @ObservedObject private var restrictionPoints = RestrictionPointStore.shared
@@ -173,7 +174,6 @@ struct TencentRoutePreview: View {
     }
 
     @AppStorage("smartmap.tencentMapConsent") private var consent = false
-    @State private var showingPointLegend = true
     @State private var askingConsent = false
     @State private var rasterAttempt = 0
     @State private var raster: TencentRasterBasemap?
@@ -181,10 +181,6 @@ struct TencentRoutePreview: View {
     @State private var rasterFailed = false
     @State private var lastRasterRefresh = Date.distantPast
     @State private var rasterLoading: RasterRequest?
-    private func legendRow(_ title: String, color: Color) -> some View {
-        Label { Text(title) } icon: { Image(systemName: "mappin").foregroundStyle(color) }
-    }
-
     private var nativeReady: Bool { consent && session.status == .ready }
 
     private struct RasterRequest: Equatable {
@@ -202,12 +198,13 @@ struct TencentRoutePreview: View {
                     TencentMapSurface(route: route, points: displayedPoints, pose: pose, key: nativeKey, session: session,
                                       followsLocation: followsLocation, headingUp: headingUp, showsTraffic: showsTraffic,
                                       recenterToken: recenterToken, fence: roadFence.geometry?.edges ?? [])
+                        .ignoresSafeArea(.container, edges: extendsUnderSafeArea ? .all : [])
                         .id(session.generation)
                         .accessibilityIdentifier("tencentRouteMap")
                         .accessibilityHidden(!nativeReady)
                 }
                 if !nativeReady {
-                    RouteCanvas(route: route, points: displayedPoints, pose: pose, basemap: raster, headingUp: headingUp, fence: roadFence.geometry?.edges ?? [])
+                    RouteCanvas(route: route, points: displayedPoints, pose: pose, basemap: raster, headingUp: headingUp, fence: roadFence.geometry?.edges ?? [], extendsUnderSafeArea: extendsUnderSafeArea)
                     if !consent {
                         VStack(alignment: .trailing, spacing: 6) {
                             Button("启用交互地图") { askingConsent = true }
@@ -219,6 +216,7 @@ struct TencentRoutePreview: View {
                             }
                         }
                         .padding(12)
+                        .padding(.top, extendsUnderSafeArea ? 72 : 0)
                     } else if session.status == .failed {
                         Button(raster == nil && rasterFailed ? "重试地图" : "重试交互地图") {
                             session.reset()
@@ -228,6 +226,7 @@ struct TencentRoutePreview: View {
                         .buttonStyle(.bordered)
                         .background(.regularMaterial, in: Capsule())
                         .padding(12)
+                        .padding(.top, extendsUnderSafeArea ? 72 : 0)
                     }
                     if raster == nil && !rasterFailed {
                         ProgressView("正在加载底图…")
@@ -247,20 +246,6 @@ struct TencentRoutePreview: View {
                         .background(.red, in: RoundedRectangle(cornerRadius: 12)).padding(10)
                         .accessibilityIdentifier("roadFenceExitWarning")
                 }
-            }
-            .overlay(alignment: .bottomLeading) {
-                DisclosureGroup("点位图例", isExpanded: $showingPointLegend) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("本地路网电子围栏", systemImage: "square.dashed").foregroundStyle(.orange)
-                        legendRow("进京证", color: Color(red: 0.90, green: 0.11, blue: 0))
-                        legendRow("早晚高峰", color: Color(red: 1, green: 0.59, blue: 0.12))
-                        legendRow("进京证和早晚高峰", color: Color(red: 0.22, green: 0.40, blue: 1))
-                        legendRow("48小时内更新", color: .black)
-                    }.padding(.top, 6)
-                }
-                .font(.caption).padding(10).frame(width: 190)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                .padding(10)
             }
             .task { restrictionPoints.load(); roadFence.load() }
             .task(id: request) {
@@ -441,7 +426,7 @@ private struct TencentMapSurface: UIViewRepresentable {
             coordinator.path = path
             coordinator.points = points
             map.displayRoute(path.map(Self.coordinate), reviewPoints: points.map {
-                ["latitude": $0.latitude, "longitude": $0.longitude, "matched": $0.matched, "name": $0.name ?? "点位", "markerKind": $0.markerKind]
+                ["latitude": $0.latitude, "longitude": $0.longitude, "matched": $0.matched, "name": $0.name ?? "点位", "markerKind": $0.markerKind, "reviewReason": $0.reviewReason ?? ""]
             })
         }
         guard let pose else { map.hideMarker(); return }

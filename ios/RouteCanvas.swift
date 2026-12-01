@@ -7,6 +7,7 @@ struct RouteCanvas: View {
     var basemap: TencentRasterBasemap? = nil
     var headingUp = false
     var fence: [[CustomRoute.Point]] = []
+    var extendsUnderSafeArea = false
 
     var body: some View {
         Canvas { context, size in
@@ -110,7 +111,7 @@ struct RouteCanvas: View {
                 Color(uiColor: .secondarySystemBackground)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .ignoresSafeArea(.container, edges: extendsUnderSafeArea ? .all : [])
         .overlay(alignment: .topLeading) {
             if basemap == nil {
                 Text(route != nil ? (headingUp ? "离线路线 · 车头朝上" : "离线路线 · 上北") : "底图暂不可用")

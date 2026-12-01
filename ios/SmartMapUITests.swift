@@ -1,6 +1,46 @@
 import XCTest
 
 final class SmartMapUITests: XCTestCase {
+    func testSwappingLocatedOriginKeepsItsDisplayName() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["useCurrentLocation"].tap()
+        let origin = app.textFields["origin"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard let value = origin.value as? String else { return false }
+            return !value.isEmpty && value != "起点"
+        }, object: origin)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed)
+        let name = origin.value as? String ?? ""
+        XCTAssertNil(name.range(of: #"^\s*[+-]?\d+(?:\.\d+)?\s*[,，]"#, options: .regularExpression))
+        app.buttons["交换起终点"].tap()
+        let destination = app.textFields["destination"]
+        let swappedName = destination.value as? String ?? ""
+        XCTAssertFalse(swappedName.isEmpty)
+        XCTAssertNil(swappedName.range(of: #"^\s*[+-]?\d+(?:\.\d+)?\s*[,，]"#, options: .regularExpression))
+        if name != "当前位置" { XCTAssertEqual(swappedName, name) }
+        app.buttons["交换起终点"].tap()
+        let restored = origin.value as? String ?? ""
+        XCTAssertFalse(restored.isEmpty)
+        XCTAssertNil(restored.range(of: #"^\s*[+-]?\d+(?:\.\d+)?\s*[,，]"#, options: .regularExpression))
+        app.buttons["planRoute"].tap()
+        XCTAssertTrue(app.navigationBars["路线预览"].waitForExistence(timeout: 60))
+    }
+
+    func testShowsTwoSelectableRoutes() {
+        let app = XCUIApplication()
+        app.launch()
+        app.buttons["planRoute"].tap()
+        XCTAssertTrue(app.navigationBars["路线预览"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["routeOption0"].isSelected)
+        XCTAssertTrue(app.buttons["routeOption1"].exists)
+        XCTAssertFalse(app.buttons["routeOption2"].exists)
+        app.buttons["routeOption1"].tap()
+        XCTAssertTrue(app.buttons["routeOption1"].isSelected)
+        XCTAssertFalse(app.buttons["routeOption0"].isSelected)
+        XCTAssertTrue(app.buttons["开始导航"].exists)
+    }
+
     func testSelectsPlaceFromTencentSuggestions() {
         let app = XCUIApplication()
         app.launch()

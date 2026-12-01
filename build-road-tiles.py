@@ -4,13 +4,13 @@ from collections import defaultdict
 import gzip
 import json
 import math
+import hashlib
 from pathlib import Path
 import re
 
 import osmium
 
 TILE_SIZE = 0.05
-BOUNDS = (115.88, 39.64, 116.88, 40.30)
 ROAD = re.compile(r"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?$")
 
 
@@ -21,6 +21,7 @@ def tile(value):
 class RoadExtract(osmium.SimpleHandler):
     def __init__(self):
         super().__init__()
+        self.skipped_ways = 0
         self.node_tags = {}
         self.points = {}
         self.ways = {}
@@ -28,7 +29,7 @@ class RoadExtract(osmium.SimpleHandler):
         self.tiles = defaultdict(set)
 
     def node(self, node):
-        if node.tags and (node.tags.get("barrier") or any(
+        if node.tags and (node.tags.get("highway") == "traffic_signals" or node.tags.get("barrier") or any(
             key.startswith(("access", "motorcar", "motor_vehicle", "vehicle")) for key, _ in node.tags
         )):
             self.node_tags[node.id] = dict(node.tags)
@@ -39,12 +40,13 @@ class RoadExtract(osmium.SimpleHandler):
         coordinates = []
         for node in way.nodes:
             if not node.location.valid():
+                self.skipped_ways += 1
                 return
             coordinates.append((node.ref, node.location.lon, node.location.lat))
         touched = set()
         for (_, ax, ay), (_, bx, by) in zip(coordinates, coordinates[1:]):
-            west, east = max(BOUNDS[0], min(ax, bx)), min(BOUNDS[2], max(ax, bx))
-            south, north = max(BOUNDS[1], min(ay, by)), min(BOUNDS[3], max(ay, by))
+            west, east = min(ax, bx), max(ax, bx)
+            south, north = min(ay, by), max(ay, by)
             if west > east or south > north:
                 continue
             for x in range(tile(west), tile(east) + 1):
@@ -70,8 +72,10 @@ class RoadExtract(osmium.SimpleHandler):
             if member["type"] == "way" and member["ref"] in self.ways:
                 self.relations[member["ref"]].append(record)
 
-    def write(self, output):
-        output.mkdir(parents=True, exist_ok=True)
+    def write(self, output, metadata=None):
+        if not self.ways:
+            raise ValueError("No driving roads in source")
+        output.mkdir(parents=True, exist_ok=False)
         keys = []
         for (x, y), way_ids in sorted(self.tiles.items()):
             key = f"{x}-{y}"
@@ -86,20 +90,36 @@ class RoadExtract(osmium.SimpleHandler):
                     record["tags"] = self.node_tags[node_id]
                 points.append(record)
             relations = {r["id"]: r for way_id in way_ids for r in self.relations.get(way_id, [])}
-            with gzip.open(output / f"{key}.json.gz", "wt", encoding="utf-8", compresslevel=6) as stream:
-                json.dump({"elements": points + ways + list(relations.values())}, stream,
-                          ensure_ascii=False, separators=(",", ":"))
-        manifest = {"tileSize": TILE_SIZE, "bounds": list(BOUNDS), "tiles": keys,
-                    "nodes": len(self.points), "ways": len(self.ways)}
+            payload = json.dumps({"elements": points + ways + list(relations.values())},
+                                 ensure_ascii=False, separators=(",", ":")).encode()
+            (output / f"{key}.json.gz").write_bytes(gzip.compress(payload, compresslevel=6, mtime=0))
+        coordinates = list(self.points.values())
+        bounds = [min(p[0] for p in coordinates), min(p[1] for p in coordinates),
+                  max(p[0] for p in coordinates), max(p[1] for p in coordinates)]
+        relations = {r["id"] for rows in self.relations.values() for r in rows}
+        manifest = {"tileSize": TILE_SIZE, "bounds": bounds, "tiles": keys,
+                    "nodes": len(self.points), "ways": len(self.ways), "restrictions": len(relations),
+                    "trafficSignals": {"nodes": [[node_id, tags.get("traffic_signals:direction", "")]
+                                       for node_id, tags in self.node_tags.items()
+                                       if node_id in self.points and tags.get("highway") == "traffic_signals"]},
+                    "skippedWaysMissingLocations": self.skipped_ways,
+                    "license": "ODbL-1.0", **(metadata or {})}
         (output / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-        print(json.dumps(manifest | {"tiles": len(keys)}))
+        print(json.dumps(manifest | {"tiles": len(keys), "trafficSignals": len(manifest["trafficSignals"]["nodes"])}))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pbf")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--source", default="https://download.geofabrik.de/asia/china/beijing.html")
     args = parser.parse_args()
+    if args.output.exists():
+        parser.error("output must be a new directory")
     handler = RoadExtract()
     handler.apply_file(args.pbf, locations=True, idx="flex_mem")
-    handler.write(args.output)
+    with osmium.io.Reader(args.pbf) as reader:
+        stamp = reader.header().get("osmosis_replication_timestamp")
+    digest = hashlib.sha256(Path(args.pbf).read_bytes()).hexdigest()
+    handler.write(args.output, {"source": args.source, "sourceSHA256": digest,
+                                "oldestOSMBase": stamp, "latestOSMBase": stamp})

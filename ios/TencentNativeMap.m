@@ -77,7 +77,8 @@
             marker.markerKind = point[@"markerKind"] ?: @"permit";
             marker.coordinate = [self coordinate:point];
             marker.title = point[@"name"];
-            marker.subtitle = [point[@"matched"] boolValue] ? @"待避让" : @"供复核";
+            NSString *reason = point[@"reviewReason"];
+            marker.subtitle = [point[@"matched"] boolValue] ? @"待避让" : (reason.length ? reason : @"点位信息");
             [reviews addObject:marker];
         }
         self.reviewPointData = [points copy];

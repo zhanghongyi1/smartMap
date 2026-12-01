@@ -139,11 +139,13 @@ function indexPoints(cameras) {
     maxY = Math.max(maxY, y);
     const key = `${x},${y}`;
     if (!cells.has(key)) cells.set(key, []);
-    cells.get(key).push({ camera, bearingsForCamera: cameraBearings(camera) });
+    cells.get(key).push({ camera, bearingsForCamera: cameraBearings(camera),
+      pointRoadClass: roadClass(`${camera.name ?? ''} ${camera.tags ?? ''}`) });
   }
 
-  return function nearbyPoints(coordinates, roadClasses = [], reviewRadiusMeters = 0, allowOpposite = false, roadNames = []) {
-    const matches = new Map();
+  return function nearbyPoints(coordinates, roadClasses = [], reviewRadiusMeters = 0, allowOpposite = false, roadNames = [], stopAfterFirst = false) {
+    if (!cells.size) return stopAfterFirst ? false : [];
+    const matches = stopAfterFirst ? null : new Map();
     // Covers the point matching distance at every latitude in the dataset.
     for (let i = 1; i < coordinates.length; i++) {
       const start = coordinates[i - 1];
@@ -158,17 +160,17 @@ function indexPoints(cameras) {
       const north = Math.min(maxY, cell(Math.max(start.latitude, end.latitude) + marginDegrees));
       for (let x = west; x <= east; x++) {
         for (let y = south; y <= north; y++) {
-          for (const { camera, bearingsForCamera } of cells.get(`${x},${y}`) ?? []) {
+          for (const { camera, bearingsForCamera, pointRoadClass } of cells.get(`${x},${y}`) ?? []) {
             const distanceMeters = distanceToSegment(camera, start, end);
             const halfWidth = bearingsForCamera.length ? directionalMatchRadiusMeters : unknownDirectionMatchRadiusMeters;
             if (distanceMeters > (reviewRadiusMeters || halfWidth)) continue;
-            const pointRoadClass = roadClass(`${camera.name ?? ''} ${camera.tags ?? ''}`);
             const routeRoadClass = roadClasses[i] ?? 'unknown';
             const roadMismatch = (['main', 'side'].includes(pointRoadClass) && ['main', 'side'].includes(routeRoadClass)
               && pointRoadClass !== routeRoadClass) || isDifferentNamedRoad(camera, roadNames[i]);
             if (!reviewRadiusMeters && roadMismatch) continue;
             const directionMatch = directionFor(bearingsForCamera, roadBearing);
             if (allowOpposite && (directionMatch === 'opposite' || roadMismatch)) continue;
+            if (stopAfterFirst) return true;
             const reasons = [];
             if (reviewRadiusMeters) {
               if (distanceMeters > halfWidth) reasons.push(`距线路超过匹配阈值 ${halfWidth} 米`);
@@ -188,13 +190,30 @@ function indexPoints(cameras) {
         }
       }
     }
+    if (stopAfterFirst) return false;
     return [...matches.values()].sort((a, b) => a.distanceMeters - b.distanceMeters);
   };
 }
 
 export function createPointReviewer(cameras) {
   const nearbyPoints = indexPoints(cameras);
-  return route => nearbyPoints(route.coordinates, route.roadClasses, preciseReviewRadiusMeters, true, route.roadNames);
+  const review = route => nearbyPoints(route.coordinates, route.roadClasses, preciseReviewRadiusMeters, true, route.roadNames);
+  // Road search only needs to know whether an edge is blocked. Keep the full
+  // ordered point list for final whole-route review and callers that display it.
+  review.hasBlocker = route => nearbyPoints(route.coordinates, route.roadClasses,
+    preciseReviewRadiusMeters, true, route.roadNames, true);
+  review.inspect = route => {
+    const matched = new Set(review(route).map(point => point.id));
+    return nearbyPoints(route.coordinates, route.roadClasses, preciseReviewRadiusMeters, false, route.roadNames)
+      .map(point => {
+        const isMatched = matched.has(point.id);
+        const exclusion = point.reasons.find(reason => /反向|不在同一条道路/.test(reason));
+        return { ...point, matched: isMatched, reviewReason: isMatched ? '待避让'
+          : exclusion === '数据标注为反向' ? `反向点位（标注${point.tags || '反向'}）`
+          : exclusion ?? '点位信息' };
+      });
+  };
+  return review;
 }
 
 function visitsWaypointsInOrder(coordinates, waypoints, toleranceMeters = 25) {

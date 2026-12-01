@@ -73,17 +73,80 @@ function turnRules(elements) {
   return { rules, unsupportedWays };
 }
 
-export function routeOnLocalRoads(elements, cameras, origin, destination, options = {}) {
-  const result = searchRoads(elements, cameras, origin, destination, options);
-  // An address inside a compound can be closest to a disconnected road.
-  // Try more public road connections within the existing snap radius.
-  if (result.reason !== 'NO_CLEAR_CONNECTED_ROUTE' || (options.snapLimitMeters ?? 85) <= 30) return result;
-  return searchRoads(elements, cameras, origin, destination, options, true);
+// Stable minimum heap: equal-cost entries keep the original search's
+// most-recent-first order, so replacing the queue does not change route ties.
+class RouteQueue {
+  constructor() { this.entries = []; this.sequence = 0; }
+  get length() { return this.entries.length; }
+  before(a, b) {
+    return a.seconds < b.seconds || (a.seconds === b.seconds && a.sequence > b.sequence);
+  }
+  push(edge, seconds) {
+    const entry = { edge, seconds, sequence: this.sequence++ };
+    const entries = this.entries;
+    let index = entries.length;
+    entries.push(entry);
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (!this.before(entry, entries[parent])) break;
+      entries[index] = entries[parent];
+      index = parent;
+    }
+    entries[index] = entry;
+  }
+  pop() {
+    const entries = this.entries, first = entries[0], last = entries.pop();
+    if (entries.length) {
+      let index = 0;
+      while (index * 2 + 1 < entries.length) {
+        let child = index * 2 + 1;
+        if (child + 1 < entries.length && this.before(entries[child + 1], entries[child])) child++;
+        if (!this.before(entries[child], last)) break;
+        entries[index] = entries[child];
+        index = child;
+      }
+      entries[index] = last;
+    }
+    return first;
+  }
 }
 
-function searchRoads(elements, cameras, origin, destination, {
-  convert = toGcj02, snapLimitMeters = 85, onProgress = () => {}, originHeading,
-}, widenEndpoints = false) {
+function segmentKey(edge) {
+  return `${edge.way}:${Math.min(edge.physicalFrom, edge.physicalTo)}:${Math.max(edge.physicalFrom, edge.physicalTo)}`;
+}
+
+export function routeOnLocalRoads(elements, cameras, origin, destination, options = {}) {
+  const graph = prepareRoadGraph(elements, cameras, options.convert ?? toGcj02);
+  const solve = searchOptions => {
+    const result = searchRoads(elements, cameras, origin, destination, searchOptions, false, graph);
+    if (result.reason !== 'NO_CLEAR_CONNECTED_ROUTE' || (options.snapLimitMeters ?? 85) <= 30) return result;
+    return searchRoads(elements, cameras, origin, destination, searchOptions, true, graph);
+  };
+  if ((options.alternativeCount ?? 1) < 2) return solve(options);
+  const penalties = new Map();
+  let current = solve({ ...options, collectSegments: true, penalties });
+  if (!current.route || current.blockers.length) return current;
+  const first = current, candidates = [first];
+  const overlap = (a, b) => {
+    const segments = new Map(a._segments.map(s => [s.key, s.meters]));
+    const shared = b._segments.reduce((sum, s) => sum + Math.min(s.meters, segments.get(s.key) ?? 0), 0);
+    return shared / Math.max(1, Math.min(a.distanceMeters, b.distanceMeters));
+  };
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    for (const { key } of current._segments) penalties.set(key, (penalties.get(key) ?? 0) + .8);
+    const next = solve({ ...options, collectSegments: true, penalties });
+    if (!next.route || next.blockers.length) break;
+    current = next;
+    if (next.durationSeconds > first.durationSeconds * 1.8 + 180 || next.distanceMeters > first.distanceMeters * 1.6 + 1500) continue;
+    if (candidates.every(candidate => overlap(candidate, next) < .9)) candidates.push(next);
+  }
+  const score = route => route.durationSeconds + 4 * (route.originGapMeters + route.destinationGapMeters);
+  candidates.sort((a, b) => score(a) - score(b) || a.distanceMeters - b.distanceMeters);
+  const alternatives = candidates.slice(0, 2).map(({ _segments, ...route }) => route);
+  return { ...alternatives[0], alternatives };
+}
+
+function prepareRoadGraph(elements, cameras, convert) {
   const points = new Map(), edges = new Map(), roadNodes = new Set();
   const review = createPointReviewer(cameras);
   const { rules, unsupportedWays } = turnRules(elements);
@@ -124,6 +187,17 @@ function searchRoads(elements, cameras, origin, destination, {
     bounds.south = Math.min(bounds.south, node.latitude);
     bounds.north = Math.max(bounds.north, node.latitude);
   }
+  return { points, edges, roadNodes, review, rules, physicalEdges, bounds };
+}
+
+function searchRoads(elements, cameras, origin, destination, {
+  convert = toGcj02, snapLimitMeters = 85, onProgress = () => {}, originHeading,
+  penalties = new Map(), collectSegments = false,
+}, widenEndpoints = false, graph = prepareRoadGraph(elements, cameras, convert)) {
+  const { points, roadNodes, review, rules, physicalEdges, bounds } = graph;
+  // Only endpoint connectors mutate adjacency lists; base road edges and their
+  // blocker checks are reused when widening endpoint connections.
+  const edges = new Map([...graph.edges].map(([id, rows]) => [id, [...rows]]));
   // A little padding lets places immediately beside a coverage edge snap to it.
   const outside = point => point.longitude < bounds.west - .002 || point.longitude > bounds.east + .002
     || point.latitude < bounds.south - .002 || point.latitude > bounds.north + .002;
@@ -154,7 +228,7 @@ function searchRoads(elements, cameras, origin, destination, {
 
   const finishes = new Map();
   const shortEdge = (edge, from, to, proportion) => ({
-    ...edge, from, to, meters: edge.meters * proportion, seconds: edge.seconds * proportion,
+    ...edge, from, to, meters: edge.meters * proportion, seconds: edge.seconds * proportion, allowed: undefined,
   });
   for (const [index, item] of endSnap.candidates.entries()) {
     const { edge, snapped, gap, fraction } = item;
@@ -168,36 +242,31 @@ function searchRoads(elements, cameras, origin, destination, {
     edges.get(edge.from.id).push(arrival);
     finishes.set(node.id, gap);
   }
-  const pending = [], cost = new Map(), parent = new Map();
+  const pending = new RouteQueue(), cost = new Map(), parent = new Map();
   let visited = 0, excluded = 0;
   const reportSearch = () => onProgress({ stage: 'search', visited, excluded });
   function enqueue(edge, seconds, previous) {
     if (seconds >= (cost.get(edge) ?? Infinity)) return;
     if (edge.allowed === undefined) {
-      edge.allowed = !review({ coordinates: [edge.from, edge.to],
-        roadNames: ['', edge.name], roadClasses: ['unknown', edge.kind] }).length;
+      edge.allowed = !review.hasBlocker({ coordinates: [edge.from, edge.to],
+        roadNames: ['', edge.name], roadClasses: ['unknown', edge.kind] });
       if (!edge.allowed) excluded++;
     }
     if (!edge.allowed) return;
     cost.set(edge, seconds);
     if (previous) parent.set(edge, previous);
-    let lo = 0, hi = pending.length;
-    while (lo < hi) {
-      const middle = (lo + hi) >> 1;
-      if (pending[middle].seconds < seconds) lo = middle + 1;
-      else hi = middle;
-    }
-    pending.splice(lo, 0, { edge, seconds });
+    pending.push(edge, seconds);
   }
   const gapCost = 4;
+  const travelCost = edge => edge.seconds * (1 + (penalties.get(segmentKey(edge)) ?? 0));
   const startCost = (edge, gap) => {
-    if (!Number.isFinite(originHeading)) return edge.seconds + gap * gapCost;
+    if (!Number.isFinite(originHeading)) return travelCost(edge) + gap * gapCost;
     const east = (edge.to.longitude - edge.from.longitude) * Math.cos(edge.from.latitude * Math.PI / 180);
     const north = edge.to.latitude - edge.from.latitude;
     const bearing = Math.atan2(east, north) * 180 / Math.PI;
     const difference = Math.abs((bearing - originHeading + 540) % 360 - 180);
     // Prefer the carriageway the device is moving along, with a tolerance for bends.
-    return edge.seconds + gap * gapCost + Math.max(0, difference - 35) * 1.5;
+    return travelCost(edge) + gap * gapCost + Math.max(0, difference - 35) * 1.5;
   };
   for (const [index, { edge, snapped, gap, fraction }] of startSnap.candidates.entries()) {
     if (fraction <= 0.0001 || fraction >= 0.9999) {
@@ -226,7 +295,7 @@ function searchRoads(elements, cameras, origin, destination, {
   }
   let selected, selectedCost = Infinity;
   while (pending.length) {
-    const { edge, seconds } = pending.shift();
+    const { edge, seconds } = pending.pop();
     if (seconds !== cost.get(edge)) continue;
     if (seconds >= selectedCost) break;
     if (++visited % 500 === 0) reportSearch();
@@ -235,7 +304,7 @@ function searchRoads(elements, cameras, origin, destination, {
       selectedCost = seconds + finishes.get(edge.to.id) * gapCost;
     }
     for (const next of exitsAfter(edge)) {
-      enqueue(next, seconds + next.seconds + (edge.way === next.way ? 0 : 2), edge);
+      enqueue(next, seconds + travelCost(next) + (edge.way === next.way ? 0 : 2), edge);
     }
   }
   reportSearch();
@@ -274,10 +343,11 @@ function searchRoads(elements, cameras, origin, destination, {
   onProgress({ stage: 'review', blockers: blockers.length });
   const segmentSeconds = path.map((edge, index) =>
     edge.seconds + (index > 0 && path[index - 1].way !== edge.way ? 2 : 0));
-  return { route, blockers, junctions, trafficSignals, distanceMeters: path.reduce((sum, edge) => sum + edge.meters, 0),
+  return { route, blockers, points: review.inspect(route), junctions, trafficSignals, distanceMeters: path.reduce((sum, edge) => sum + edge.meters, 0),
     durationSeconds: segmentSeconds.reduce((sum, seconds) => sum + seconds, 0), segmentSeconds,
     originGapMeters: distance(origin, coordinates[0]), destinationGapMeters: distance(destination, coordinates.at(-1)),
-    roadNodes: roadNodes.size };
+    roadNodes: roadNodes.size,
+    ...(collectSegments ? { _segments: path.map(edge => ({ key: segmentKey(edge), meters: edge.meters })) } : {}) };
 }
 
 
@@ -293,16 +363,16 @@ export function roadTileKeys(manifest, origin, destination, padding) {
   });
 }
 
-export async function routeFromTileFiles(cameras, origin, destination, { onProgress = () => {}, fetchTile = fetch, signal, originHeading } = {}) {
+export async function routeFromTileFiles(cameras, origin, destination, { onProgress = () => {}, fetchTile = fetch, signal, originHeading, alternativeCount = 1 } = {}) {
   const manifestResponse = await fetchTile('./local-road-tiles/manifest.json', { signal });
   if (manifestResponse.status === 404) {
     const response = await fetchTile('./local-road-network.json', { signal });
     if (!response.ok) throw Error('本地路网文件未加载。');
     const { elements } = await response.json();
     onProgress({ stage: 'loaded', records: elements.length, cameras: cameras.length });
-    return routeOnLocalRoads(elements, cameras, origin, destination, { snapLimitMeters: 240, onProgress, originHeading });
+    return routeOnLocalRoads(elements, cameras, origin, destination, { snapLimitMeters: 240, onProgress, originHeading, alternativeCount });
   }
-  if (!manifestResponse.ok) throw Error('城八区路网索引未加载。');
+  if (!manifestResponse.ok) throw Error('本地路网索引未加载。');
   const manifest = await manifestResponse.json();
   const signalNodes = new Map(manifest.trafficSignals?.nodes ?? []);
   const [west, south, east, north] = manifest.bounds;
@@ -334,8 +404,9 @@ export async function routeFromTileFiles(cameras, origin, destination, { onProgr
       }));
     }
     onProgress({ stage: 'loaded', records: records.size, cameras: cameras.length, tiles: loaded.size });
-    result = routeOnLocalRoads([...records.values()], cameras, origin, destination, { snapLimitMeters: 240, onProgress, originHeading });
-    if (result.route && !result.blockers.length) break;
+    const candidate = routeOnLocalRoads([...records.values()], cameras, origin, destination, { snapLimitMeters: 240, onProgress, originHeading, alternativeCount });
+    if (!result.route || (candidate.route && !candidate.blockers.length)) result = candidate;
+    if (result.route && !result.blockers.length && (result.alternatives?.length ?? 1) >= alternativeCount) break;
   }
   return result;
 }

@@ -17,18 +17,23 @@
 `node --test route-planner.test.mjs local-road-router.test.mjs` 运行模拟响应测试。
 
 
-本地路网实验入口：[腾讯底图](http://127.0.0.1:8788/experiment?solver=local)。算路使用北京城八区及回龙观周边的 OpenStreetMap 路网，地图服务只用于底图及地点解析。路网来自 [Mobility Sim Lab 北京提取包](https://www.mobilitysimlab.com/beijing-maps/)，© [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，ODbL。蓝线画到公共道路接点，页面单独显示标注点到接点的距离。
-
-传统城八区对应现东城、西城、朝阳、海淀、丰台和石景山。路网提取窗口为 WGS84 东经 115.88–116.88、北纬 39.64–40.30，沿城区边缘也保留相邻道路。前端按起终点加载所需分块，需要时会扩大搜索范围。点位复核仍使用现有的 6,875 个点位。
-
-如需用更新的 OpenStreetMap 数据重建分块，安装 Python 的 `osmium` 包后运行 `python3 build-road-tiles.py /path/to/beijing.osm.pbf local-road-tiles`。
+本地路网实验入口：[腾讯底图](http://127.0.0.1:8788/experiment?solver=local)。Web 和 iOS 使用同一份北京全境 OpenStreetMap 道路分块，按起终点加载所需数据，需要时扩大搜索范围。地图服务用于底图及地点解析，算路在本机进行；点位复核仍使用现有点位数据。蓝线画到公共道路接点，页面单独显示标注点到接点的距离。全境数据来源及重建方法见下文。
 
 原生 iPhone 工程位于 `ios/SmartMap.xcodeproj`，支持 iOS 17 及以上。在 Xcode 里选择 SmartMap 和 iPhone 模拟器，按 ⌘R。路网分块、点位数据和规划算法随 App 打包，由 iOS 的 JavaScriptCore 在本机运行。模拟器和真机都无需启动 Node 或填写服务地址。使用 GPS 或 GCJ-02 经纬度即可离线规划。
 
 
-iOS 内置路网使用 `ios/Resources/local-road-tiles`，数据由 OpenStreetMap Overpass 按 16 个区块抓取，覆盖北京六环及周边缓冲区（WGS84 东经 116.05–116.75、北纬 39.65–40.22）。包含可用于驾车算路的道路、转向限制和 OSM 已录入的车道标签。数据日期可查同目录的 `manifest.json`。网页版仍使用原有资源目录。
+iOS 内置路网使用 `ios/Resources/local-road-tiles`，覆盖北京市全境，包括城区及门头沟、房山、通州、顺义、昌平、大兴、怀柔、平谷、密云、延庆。Web 使用相同的全境分块数据。来源为 [Geofabrik 北京区域 OpenStreetMap 提取包](https://download.geofabrik.de/asia/china/beijing.html)，按区域提取包保留全部可驾车道路，不再按六环或城八区矩形裁剪。区域提取包包含边界周边少量道路，具体范围、数据快照时间、源文件 SHA-256、道路数、转向限制和信号灯记录在 `manifest.json`。数据 © OpenStreetMap 贡献者，适用 ODbL-1.0。
 
-如需重新下载，用 `python3 build-overpass-road-tiles.py --cache /tmp/smartmap-sixth-ring-cache --output /tmp/smartmap-sixth-ring-new` 生成候选包。使用空缓存获取全新快照。验证候选包后再替换 iOS 资源目录。
+重建全境路网：
+
+```sh
+python3 -m venv /tmp/smartmap-road-tools
+/tmp/smartmap-road-tools/bin/pip install osmium==4.3.2
+curl -fL https://download.geofabrik.de/asia/china/beijing-latest.osm.pbf -o /tmp/beijing.osm.pbf
+/tmp/smartmap-road-tools/bin/python build-road-tiles.py /tmp/beijing.osm.pbf /tmp/beijing-new-tiles
+```
+
+输出目录必须尚不存在，避免混入旧分块。验证候选目录后同步替换 `ios/Resources/local-road-tiles` 和 `local-road-tiles`，再运行 `node --test *.test.mjs`。`build-overpass-road-tiles.py` 是原六环实验导出脚本，其输出不可替换全境内置包。文字地址解析、地点建议和底图仍使用腾讯服务；经纬度输入与本地算路无需在线驾车服务。全境数据覆盖不代表所有点位都能接入公共道路，封闭道路、断路和避让复核仍按实际数据判定。
 
 iOS 的「规划避让路线」及该模式下的偏航重算使用本地路网。未选择其他地点时，联想全球总部、龙跃苑四区和龙跃苑三区的文字地址使用原实验保存的本地 GCJ-02 坐标（支持北京/北京市前缀），避免在线解析移动小区定位点而改变接路；明确选择地点建议或输入坐标时使用选定坐标。起点和终点可从腾讯地点建议中选择，选中后使用该地点的 GCJ-02 坐标。GPS 和直接输入的坐标也可用于本地算路。腾讯地点建议支持北京以外的城市。本地算路取决于已下载或内置路网的覆盖范围。
 
@@ -41,7 +46,15 @@ iOS 首页默认获取当前位置，也可点击定位按钮或手动修改起�
 
 iOS「设置 → 地图数据」可从 OpenStreetMap Overpass 下载当前起终点周边路网，以及从车嘟嘟更新北京违章点位。路网更新使用腾讯解析文字地址，也支持直接输入 GCJ-02 经纬度，下载范围限于当前路线附近，最近一次下载保存在设备上。后续算路优先使用覆盖当前起终点的下载路网，下载的路网无法规划通过避让复核的路线时，再尝试内置路网。两项更新均校验数据后再替换缓存，更新失败会保留原数据。
 
-窦店进京走廊现覆盖 WGS84 115.95–116.23、39.55–39.76，保留原有六环路网，并补入 G4 窦店服务区至六环周边道路和转向限制。`extend-doudian-road-tiles.py` 可将该范围的完整 Overpass JSON 合并至网页及 iOS 的 gzip 分块，索引中记录数据时间。直接输入“窦店服务区”使用服务区附近的 GCJ-02 固定位置。
+窦店进京走廊包含在全境提取包内。`extend-doudian-road-tiles.py` 可将该范围的完整 Overpass JSON 合并至网页及 iOS 的 gzip 分块，索引中记录数据时间。直接输入“窦店服务区”使用服务区附近的 GCJ-02 固定位置。
+
+本地搜索使用按预计耗时排序的最小堆处理待探索路段，保留同代价候选的原有取舍顺序。路段检查在遇到首个需避让点时结束；点位道路分类在创建索引时预计算，最终整程仍执行完整点位复核。搜索代价、接路半径、单行与转向限制、分块扩展范围均保持原有规则。
+
+iOS 预览最多展示两条通过避让复核、道路走法有明显差异的路线，默认选中推荐路线，可点击第二方案切换地图、模拟与导航。先求基础最优路线，再增加已走路段的探索代价，最多尝试四次，候选按真实预计耗时和接路距离排序，仅展示前两条；探索惩罚不计入展示时间。这是有界候选探索，不保证全图严格的第 K 短路。只找到一条合格路线时显示一条。
+
+立交桥拓扑按 OSM 节点标识连接，平面交叉但不共享节点的桥上桥下道路不会直接连通。OSM `bridge`、`tunnel`、`layer` 标签随分块保留，但当前起终点吸附、导航匹配和点位复核主要使用二维位置及航向，未将高度或道路层级用于定位判定；重叠道路的层级仍可能匹配错误，桥上桥下点位也可能因二维距离产生误判。
+
+“龙跃苑四区 → 联想全球总部东区”作为两条可选路线回归用例。东区使用腾讯地点查询确认的 GCJ-02 坐标 116.274666、40.047574，与原有总部通用锚点区分。起终点是园区或小区内部标注时，页面显示其与可接入道路的直线距离，路线不伪造穿越园区内部的接路。
 
 当前仅支持本地避让规划。起终点超出本地路网覆盖范围时显示覆盖不足，不请求腾讯在线驾车算路，不做外地路线拼接或导航过程中的自动切换。下载路网和内置路网按原有顺序分别尝试，不混合。
 

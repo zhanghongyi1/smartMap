@@ -41,6 +41,7 @@ function coordinateInput(name) {
 const localPlaces = new Map([
   ['窦店服务区', { longitude: 116.08072369518449, latitude: 39.62902784473903 }],
   ['联想全球总部', { longitude: 116.272825, latitude: 40.047479 }],
+  ['联想全球总部东区', { longitude: 116.274666, latitude: 40.047574 }],
   ['龙跃苑四区', { longitude: 116.347597, latitude: 40.073371 }],
   ['龙跃苑三区', { longitude: 116.352470, latitude: 40.073428 }],
 ]);
@@ -97,11 +98,11 @@ async function localRoute(cameras, origin, destination, originHeading) {
     const within = ({ longitude, latitude }) => longitude >= west + inset && longitude <= east - inset
       && latitude >= south + inset && latitude <= north - inset;
     if ([origin, destination].every(within)) {
-      updated = routeOnLocalRoads(elements, cameras, origin, destination, { snapLimitMeters: 240, originHeading });
+      updated = routeOnLocalRoads(elements, cameras, origin, destination, { snapLimitMeters: 240, originHeading, alternativeCount: 2 });
       if (updated.route && !updated.blockers.length) return updated;
     }
   }
-  const bundled = await routeFromTileFiles(cameras, origin, destination, { fetchTile, originHeading });
+  const bundled = await routeFromTileFiles(cameras, origin, destination, { fetchTile, originHeading, alternativeCount: 2 });
   return updated && bundled.reason === 'OUTSIDE_LOCAL_COVERAGE' ? updated : bundled;
 }
 
@@ -156,6 +157,12 @@ export async function planForIOS(input, key) {
       : result.reason === 'ENDPOINT_NOT_ON_ROAD' ? `${unreachable.join('，')}。请在腾讯地点列表选择停车场入口或临街地点。`
       : '未找到通过点位复核的本地路线。');
   }
+  const alternatives = (result.alternatives ?? [result]).slice(0, 2)
+    .map(candidate => serializeRoute(candidate, originName, destinationName, destination));
+  return { ...alternatives[0], alternatives };
+}
+
+function serializeRoute(result, originName, destinationName, destination) {
   const { route } = result;
   const replay = createRouteReplay(route.coordinates, route.roadNames);
   if (!replay) throw Error('路线没有可回放的路段。');
@@ -181,7 +188,7 @@ export async function planForIOS(input, key) {
     roadSections,
     originGapMeters: result.originGapMeters,
     destinationGapMeters: result.destinationGapMeters,
-    points: [],
+    points: result.points ?? [],
     blockerCount: 0,
     needsReview: false,
   };
