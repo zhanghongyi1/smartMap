@@ -1,0 +1,961 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>地图算路</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #142728; --muted: #526567; --line: #dce7e5;
+  --accent: #075f56; --soft: #e3f3ee; --surface: #fff;
+}
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh;
+  margin: 0; color: var(--ink); background: #f3f7f6;
+  font: 16px/1.45 system-ui, sans-serif;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+#input-screen {
+  width: min(100%, 460px); margin-inline: auto;
+  padding: max(28px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+    max(20px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+}
+h1 { margin: 0 0 18px; font-size: clamp(25px, 7vw, 32px); letter-spacing: -.04em; }
+nav { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: #e7eeec; }
+nav a {
+  display: grid; place-items: center; min-height: 46px; border-radius: 10px;
+  color: var(--muted); font-size: 15px; font-weight: 600; text-decoration: none;
+}
+nav a[aria-current="page"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 4px #173c2920; }
+form {
+  display: grid; gap: 0; margin-top: 16px; padding: 6px 14px 14px;
+  border: 1px solid var(--line); border-radius: 18px; background: var(--surface);
+  box-shadow: 0 5px 18px #162e2510;
+}
+.route-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+#swap {
+  display: grid; place-items: center; min-width: 44px; min-height: 44px;
+  padding: 4px 6px; border: 0; border-radius: 10px; background: var(--soft); color: var(--accent);
+  font-size: 11px; line-height: 1.2;
+}
+#swap span { font-size: 18px; line-height: 1; }
+.field { display: grid; grid-template-columns: 12px auto minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; }
+.field::before { content: ""; width: 9px; height: 9px; border: 2px solid #3e8c80; border-radius: 50%; }
+.field span { color: var(--muted); font-size: 14px; }
+.pick-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.pick-field + .pick-field { border-top: 1px solid var(--line); }
+.pick-field + .pick-field .field::before { border-color: #b15b3c; background: #b15b3c; }
+.pick-button {
+  min-width: 44px; min-height: 44px; padding-inline: 4px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--accent); font-size: 13px;
+}
+#confirm-pick { width: 100%; margin-top: 8px; }
+#confirm-pick:disabled { opacity: .55; cursor: default; }
+#input-tip { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+input { width: 100%; min-width: 0; min-height: 58px; padding: 10px 4px; border: 0; background: transparent; font-size: 16px; }
+.primary {
+  display: grid; place-items: center; min-height: 50px; padding: 10px 12px;
+  border: 0; border-radius: 12px; background: var(--accent); color: white;
+  font-weight: 650; text-decoration: none;
+}
+#next { margin-top: 10px; }
+#navigation-screen {
+  display: flex; flex: 1; flex-direction: column; width: min(100%, 1000px);
+  margin-inline: auto; background: var(--surface);
+}
+.route-header {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px;
+  padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left));
+  border-bottom: 1px solid var(--line);
+}
+#back {
+  min-height: 44px; padding: 7px 11px; border: 0; border-radius: 10px;
+  background: var(--soft); color: var(--accent); font-weight: 600;
+}
+#trip { overflow-wrap: anywhere; }
+#map-frame { position: relative; isolation: isolate; flex: 1; min-height: 280px; overflow: hidden; }
+#map { position: absolute; inset: 0; background: #e4efeb; }
+#turn-card, #turn-marker { pointer-events: none; }
+#turn-card {
+  position: absolute; z-index: 2; inset: 12px auto auto 12px; max-width: calc(100% - 24px);
+  display: flex; align-items: center; gap: 10px; padding: 9px 14px 9px 9px;
+  border: 1px solid #32675e; border-radius: 14px; background: #083e37; color: white;
+  box-shadow: 0 3px 12px #14272840;
+}
+#turn-card[data-near] { background: #51350e; border-color: #88602a; }
+#turn-icon, #turn-marker { display: grid; place-items: center; font: 700 23px/1 system-ui, sans-serif; }
+#turn-icon {
+  flex: 0 0 36px; height: 36px; border-radius: 9px; color: #17352d; background: #cceee1;
+}
+#turn-card[data-near] #turn-icon, #turn-marker { background: #ffcf6e; color: #36240b; }
+#turn-instruction { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+#turn-road { display: block; font-size: 13px; overflow-wrap: anywhere; }
+#turn-marker {
+  position: absolute; z-index: 1; inset: 0 auto auto 0; width: 29px; height: 29px;
+  border: 2px solid #fff; border-radius: 50%; box-shadow: 0 1px 5px #14272880;
+  font-size: 18px;
+}
+#simulation-car {
+  position: absolute; inset: 0 auto auto 0; z-index: 1; pointer-events: none;
+  display: grid; place-items: center; width: 30px; height: 30px; border: 2px solid white;
+  border-radius: 50%; background: #005bd1; box-shadow: 0 1px 5px #14272866;
+}
+#simulation-car.following {
+  top: var(--car-anchor);
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+#simulation-car::before {
+  content: ""; width: 16px; height: 18px; background: white;
+  clip-path: polygon(50% 0, 100% 100%, 50% 76%, 0 100%);
+}
+.route-footer {
+  position: sticky; bottom: 0; z-index: 2; padding: 10px max(14px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  border-top: 1px solid var(--line); background: var(--surface);
+}
+#status, #map-status, #point-detail { margin: 0; overflow-wrap: anywhere; }
+#status { font-weight: 600; }
+#map-status, #point-detail, #connection-detail, #handoff { color: var(--muted); font-size: 13px; }
+#status:empty, #map-status:empty, #point-detail:empty { display: none; }
+#navigate, #simulation { margin-top: 8px; }
+#simulate { width: 100%; }
+#simulation-options { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--muted); font-size: 14px; }
+#simulation-options label { display: flex; align-items: center; gap: 6px; min-height: 44px; }
+#simulation-options select { min-height: 32px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font: inherit; }
+#simulation-options input { width: 18px; min-height: 18px; margin: 0; accent-color: var(--accent); }
+#simulation-progress { color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; height: 3lh; overflow: auto; }
+#simulation-voice-status { color: var(--muted); font-size: 13px; }
+#simulation-progress:empty, #simulation-voice-status:empty { display: none; }
+#simulation:not([hidden]) ~ #navigate { background: var(--soft); color: var(--accent); }
+#handoff { margin: 6px 0 0; text-align: center; }
+#local-process { margin-top: 6px; color: var(--muted); font-size: 13px; }
+#local-process summary { min-height: 34px; align-content: center; cursor: pointer; }
+#local-steps { margin: 0 0 4px; padding-inline-start: 18px; }
+@media (min-width: 651px) {
+  #navigation-screen { margin-block: 18px; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+  #input-screen { padding-top: 9vh; }
+  #simulation-progress { height: 2lh; }
+}
+</style>
+<main id="input-screen">
+  <h1>规划路线</h1>
+  <nav aria-label="地图服务">腾讯地图</nav>
+  <form id="form">
+    <div class="route-fields">
+      <div>
+        <div class="pick-field">
+          <label class="field"><span>起点</span><input id="origin" value="联想全球总部" autocomplete="off" required></label>
+          <button class="pick-button" id="pick-origin" type="button" aria-label="在地图上选择起点">选点</button>
+        </div>
+        <div class="pick-field">
+          <label class="field"><span>终点</span><input id="destination" value="龙跃苑四区" autocomplete="off" required></label>
+          <button class="pick-button" id="pick-destination" type="button" aria-label="在地图上选择终点">选点</button>
+        </div>
+      </div>
+      <button id="swap" type="button" aria-label="交换起终点"><span aria-hidden="true">⇅</span>交换</button>
+    </div>
+    <button id="next" class="primary">查看路线</button>
+  </form>
+  <p id="input-tip" hidden>本地算路覆盖北京城八区及回龙观周边。可输入地点、经纬度，或在地图上选点。</p>
+</main>
+<section id="navigation-screen" hidden>
+  <header class="route-header">
+    <button id="back" type="button">‹ 返回</button>
+    <strong id="trip"></strong>
+  </header>
+  <div id="map-frame">
+    <div id="map"></div>
+    <div id="turn-marker" aria-hidden="true" hidden></div>
+    <div id="simulation-car" aria-hidden="true" hidden></div>
+    <div id="turn-card" role="group" aria-label="下一处转弯" hidden>
+      <span id="turn-icon" aria-hidden="true"></span>
+      <div><strong id="turn-instruction"></strong><span id="turn-road" hidden></span></div>
+    </div>
+  </div>
+  <footer class="route-footer">
+    <div id="status" role="status"></div>
+    <div id="map-status" role="status"></div>
+    <div id="point-detail" role="status"></div>
+    <div id="connection-detail" hidden></div>
+    <details id="local-process" hidden>
+      <summary>算路过程</summary>
+      <ol id="local-steps"></ol>
+    </details>
+    <button id="confirm-pick" class="primary" type="button" hidden disabled>确认选点</button>
+    <div id="simulation" hidden>
+      <button id="simulate" class="primary" type="button">模拟开车</button>
+      <div id="simulation-options">
+        <label>模拟速度
+          <select id="simulation-speed">
+            <option value="1">1 倍</option>
+            <option value="5" selected>5 倍</option>
+            <option value="15">15 倍</option>
+          </select>
+        </label>
+        <label><input id="simulation-voice" type="checkbox" checked>语音播报</label>
+      </div>
+      <div id="simulation-progress"></div>
+      <div id="simulation-voice-status" role="status"></div>
+    </div>
+    <button id="export-route" type="button" hidden>导出自定义路线 JSON</button>
+    <a id="navigate" class="primary" target="_blank" rel="noopener" hidden>开始导航</a>
+    <p id="handoff" hidden>地图应用可能重新规划路线。</p>
+  </footer>
+</section>
+<script type="module">
+import { exportCustomRoute } from "./route-export.mjs";
+import { createRoutePlanner, createRouteReplay, createReplayNarration, simulationSpeedMetersPerSecond } from "./route-planner.mjs";
+const defaultMapPitch = 40;
+const simulationMapZoom = 17;
+const simulationCarAnchor = 0.7;
+const metersPerLatitudeDegree = 111_195;
+const $ = (id) => document.getElementById(id);
+const options = new URLSearchParams(location.search);
+const useLocalRoads = options.get('solver') === 'local';
+if (useLocalRoads) {
+  $('input-tip').hidden = false;
+}
+const initialRequestCount = 66;
+const providerName = '腾讯';
+const { tencentKey } = await fetch('/map-config.json').then(response => response.json());
+document.title = `${providerName}地图算路`;
+
+let controller, current, base, points = [], currentStyle = 'current';
+let picking, pickedPoint;
+function pointDescription(point) {
+  const reason = point.matched === false ? (point.reasons?.join('；') || '严格匹配未计入')
+    : (avoidanceStatusText[point.avoidanceStatus] ?? '待避让点');
+  const distance = Number.isFinite(point.distanceMeters) ? ` · 距路线 ${point.distanceMeters.toFixed(1)} 米 · ${reason}` : '';
+  return `${point.name ?? point.id}${distance}`;
+}
+
+let cameras = [], cameraRequest;
+let map, routeLayer, blockerLayer, endpointLayer, loadingMap, didFit = false;
+const avoidanceStatusText = {
+  intersects: '已提交，返回线穿过方框',
+  outside: '已提交，返回线在方框外，仍在本地点位匹配范围内',
+  overflow: '本次超出提交数量上限',
+  new: '本次未提交，已加入后续待提交点位',
+  'road-unconfirmed': '本次未提交，主辅路未确认',
+};
+const position = point => new window.TMap.LatLng(point.latitude, point.longitude);
+
+let tencentCallbackId = 0;
+function loadTencentScript(url, signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const callback = '__smartmapTencent' + (++tencentCallbackId);
+    const script = document.createElement('script');
+    const abort = () => finish(signal.reason);
+    let settled = false;
+    function finish(error, result) {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', abort);
+      script.remove();
+      window[callback] = () => {};
+      setTimeout(() => { delete window[callback]; }, 60000);
+      if (error) reject(error);
+      else resolve(result);
+    }
+    window[callback] = result => finish(null, result);
+    script.onerror = () => finish(Error('腾讯地图服务加载失败，请检查网络和 Key 授权。'));
+    signal.addEventListener('abort', abort, { once: true });
+    url.searchParams.set('callback', callback);
+    script.src = url.href;
+    document.head.append(script);
+  });
+}
+
+async function tencentJsonp(url, { signal }) {
+  url.searchParams.set('output', 'jsonp');
+  const data = await loadTencentScript(url, signal);
+  return { ok: true, json: async () => data };
+}
+
+async function loadTencentMap() {
+  if (!window.TMap) {
+    const url = new URL('https://map.qq.com/api/gljs');
+    url.search = new URLSearchParams({ v: '1.exp', key: tencentKey });
+    await loadTencentScript(url, AbortSignal.timeout(15000));
+  }
+  const T = window.TMap;
+  if (!T) throw Error('腾讯地图未初始化，请检查 JS API GL 授权。');
+  return new T.Map($('map'), {
+    center: new T.LatLng(40.06, 116.31), zoom: 12, viewMode: '3D',
+    pitch: defaultMapPitch, showControl: false,
+  });
+}
+
+function tencentOverlayLayer(kind) {
+  const T = window.TMap;
+  if (kind === 'route') {
+    return new T.MultiPolyline({ map, geometries: [], styles: {
+      base: new T.PolylineStyle({ color: '#888888', width: 8 }),
+      exploring: new T.PolylineStyle({ color: '#e77917', width: 8, showArrow: true, arrowOptions: { space: 70 } }),
+      current: new T.PolylineStyle({ color: '#1769d2', width: 10, showArrow: true, arrowOptions: { space: 70 } }),
+    } });
+  }
+  const styles = {};
+  for (const [id, color] of Object.entries({
+    blocker: '#dc2626', review: '#f59e0b', nearby: '#64748b',
+    origin: '#1769d2', destination: '#1769d2',
+  })) {
+    const label = id === 'origin' ? '起' : id === 'destination' ? '终' : '';
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="7" fill="${color}" stroke="white" stroke-width="2"/><text x="8" y="12" text-anchor="middle" fill="white" font-size="10">${label}</text></svg>`;
+    const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    styles[id] = new T.MarkerStyle({ width: 16, height: 16, anchor: { x: 8, y: 8 }, src });
+  }
+  const layer = new T.MultiMarker({ map, styles, geometries: [] });
+  layer.on('click', event => {
+    const description = event.geometry?.properties?.description;
+    if (description) $('point-detail').textContent = description;
+  });
+  return { setGeometries: geometries => layer.setGeometries(geometries.map(geometry => ({
+    ...geometry, styleId: geometry.styleId ?? geometry.id,
+  }))) };
+}
+
+function drawSimulationCar() {
+  if (!simulation?.pose) return;
+  const car = $('simulation-car');
+  if (simulation.running) {
+    if (!car.classList.contains('following')) {
+      car.style.removeProperty('transform');
+      car.style.setProperty('--car-anchor', `${simulationCarAnchor * 100}%`);
+      car.classList.add('following');
+    }
+    car.hidden = false;
+    return;
+  }
+  car.classList.remove('following');
+  const { point, ahead } = simulation.pose;
+  const project = 'projectToContainer';
+  const pixel = map[project](position(point));
+  const forward = map[project](position(simulation.cameraCenter ?? ahead));
+  if (![pixel?.x, pixel?.y, forward?.x, forward?.y].every(Number.isFinite)) {
+    car.hidden = true;
+    return;
+  }
+  const x = forward.x - pixel.x, y = forward.y - pixel.y;
+  // Container pixels account for the current map rotation and 3D pitch.
+  if (x || y) simulation.screenAngle = Math.atan2(x, -y) * 180 / Math.PI;
+  car.style.transform = `translate(${pixel.x}px, ${pixel.y}px) translate(-50%, -50%) rotate(${simulation.screenAngle ?? 0}deg)`;
+  car.hidden = false;
+}
+
+function drawSimulationTurn() {
+  const card = $('turn-card'), marker = $('turn-marker');
+  const turn = simulation?.pose && simulation.turnAt(simulation.distance);
+  card.hidden = !turn;
+  if (!turn) {
+    marker.hidden = true;
+    return;
+  }
+
+  const distance = turn.distance - simulation.distance;
+  const distanceText = distance >= 1_000 ? `${(distance / 1000).toFixed(1)} 公里` : `${Math.ceil(distance)} 米`;
+  const glyph = { 左转: '↰', 右转: '↱', 掉头: '↶' }[turn.direction];
+  const instruction = `${distanceText}后${turn.direction}`;
+  const road = turn.roadName ? `驶入${turn.roadName}` : '';
+  card.toggleAttribute('data-near', distance <= 100);
+  if ($('turn-instruction').textContent !== instruction) $('turn-instruction').textContent = instruction;
+  if ($('turn-icon').textContent !== glyph) $('turn-icon').textContent = glyph;
+  if ($('turn-road').textContent !== road) $('turn-road').textContent = road;
+  $('turn-road').hidden = !road;
+
+  const project = 'projectToContainer';
+  const pixel = distance <= 350 ? map[project](position(turn.point)) : null;
+  const { clientWidth: width, clientHeight: height } = $('map');
+  const visible = pixel && pixel.x >= 0 && pixel.x <= width && pixel.y >= 0 && pixel.y <= height;
+  marker.hidden = !visible;
+  if (visible) {
+    if (marker.textContent !== glyph) marker.textContent = glyph;
+    marker.style.transform = `translate(${pixel.x}px, ${pixel.y}px) translate(-50%, -50%)`;
+  }
+}
+
+function cameraLeadMeters(state) {
+  const { clientWidth: width, clientHeight: height } = $('map');
+  const zoom = map.getZoom(), pitch = map.getPitch();
+  const viewport = `${width}:${height}:${zoom}:${pitch}`;
+  if (state.viewport === viewport) return state.cameraLead;
+  const x = width / 2;
+  const unproject = y => map.unprojectFromContainer({ x, y });
+  const center = unproject(height / 2);
+  const anchor = unproject(height * simulationCarAnchor);
+  if (!center || !anchor) return state.cameraLead ?? 75;
+  const latitudeScale = Math.cos(center.getLat() * Math.PI / 180);
+  const distance = metersPerLatitudeDegree * Math.hypot(
+    center.getLat() - anchor.getLat(),
+    (center.getLng() - anchor.getLng()) * latitudeScale,
+  );
+  if (!Number.isFinite(distance) || distance <= 0) return state.cameraLead ?? 75;
+  state.viewport = viewport;
+  state.cameraLead = distance;
+  return distance;
+}
+
+function followSimulationCar(state, elapsed) {
+  const { point } = state.pose;
+  const bearing = state.viewBearingAt(state.distance);
+  const previous = state.cameraBearing ?? bearing;
+  const turn = (bearing - previous + 540) % 360 - 180;
+  const limit = elapsed * 0.19;
+  const step = turn * (1 - Math.exp(-elapsed / 130));
+  const direction = (previous + Math.max(-limit, Math.min(limit, step)) + 360) % 360;
+  state.cameraBearing = direction;
+
+  // Keep the projected road position aligned to the fixed screen arrow.
+  const radians = direction * Math.PI / 180;
+  const offset = cameraLeadMeters(state) / metersPerLatitudeDegree;
+  state.cameraCenter = {
+    latitude: point.latitude + Math.cos(radians) * offset,
+    longitude: point.longitude + Math.sin(radians) * offset / Math.cos(point.latitude * Math.PI / 180),
+  };
+  const rotationDelta = (map.getRotation() + direction + 540) % 360 - 180;
+  if (Math.abs(rotationDelta) > 0.05) map.setRotation(-direction, true);
+  map.setCenter(position(state.cameraCenter), true);
+  drawSimulationCar();
+  drawSimulationTurn();
+  scheduleCameraDraw();
+}
+
+const voice = window.speechSynthesis;
+const voiceAvailable = !!voice && typeof window.SpeechSynthesisUtterance === 'function';
+let simulation, speech;
+$('simulation-voice').disabled = !voiceAvailable;
+if (!voiceAvailable) $('simulation-voice').checked = false;
+
+function stopSpeech() {
+  if (!speech) return;
+  speech = undefined;
+  voice.cancel();
+}
+
+function announce(text) {
+  if (!voiceAvailable || !$('simulation-voice').checked) return false;
+  const utterance = new SpeechSynthesisUtterance(text);
+  const available = voice.getVoices().filter(candidate => /^(zh|cmn)([-_]|$)/i.test(candidate.lang));
+  const mandarin = available.find(candidate => /^zh[-_](CN|Hans)([-_]|$)/i.test(candidate.lang))
+    ?? available[0];
+  utterance.lang = 'zh-CN';
+  if (mandarin) utterance.voice = mandarin;
+  utterance.onend = utterance.onerror = event => {
+    if (speech !== utterance) return;
+    speech = undefined;
+    if (event.type === 'error') $('simulation-voice-status').textContent = '语音暂不可用，可查看行驶提示。';
+  };
+  speech = utterance;
+  voice.speak(utterance);
+  return true;
+}
+
+function clearSimulation() {
+  if (simulation) {
+    cancelAnimationFrame(simulation.frame);
+    const overview = simulation.overview;
+    simulation = undefined;
+    if (overview) {
+      map.setRotation(overview.rotation, true);
+      map.setZoom(overview.zoom);
+      map.setCenter(overview.center);
+    }
+  }
+  stopSpeech();
+  $('simulation-car').hidden = true;
+  drawSimulationTurn();
+  $('simulation').hidden = true;
+}
+
+function pauseSimulation() {
+  if (simulation?.running) {
+    simulation.running = false;
+    cancelAnimationFrame(simulation.frame);
+    $('simulate').textContent = '继续模拟';
+  }
+  stopSpeech();
+}
+
+function prepareSimulation(route, destination, destinationGapMeters) {
+  const replay = createRouteReplay(route.coordinates, route.roadNames);
+  if (!replay) return;
+  const selectedPoint = /^[-+]?[\d.]+\s*[,，]\s*[-+]?[\d.]+$/.test(destination);
+  simulation = {
+    ...replay, distance: 0,
+    trip: { destination: selectedPoint ? '所选终点' : destination, durationSeconds: route.durationSeconds, destinationGapMeters },
+  };
+  $('simulate').textContent = '模拟开车';
+  $('simulation-progress').textContent = '';
+  $('simulation-voice-status').textContent = voiceAvailable ? '' : '当前浏览器不支持语音播报。';
+  $('simulation').hidden = false;
+}
+
+function updateSimulation(now) {
+  const state = simulation;
+  if (!state?.running) return;
+  if (speech && now < state.summaryUntil) {
+    state.previousTime = now;
+    state.frame = requestAnimationFrame(updateSimulation);
+    return;
+  }
+  if (now - state.previousTime >= 32) {
+    // Limit catch-up when the browser suspends rendering a hidden tab.
+    const speed = simulationSpeedMetersPerSecond * Number($('simulation-speed').value);
+    const elapsed = Math.min(250, now - state.previousTime);
+    state.elapsed += Math.min(elapsed / 1000, (state.length - state.distance) / speed);
+    state.distance = Math.min(state.length, state.distance + speed * elapsed / 1000);
+    state.previousTime = now;
+    state.pose = state.poseAt(state.distance);
+    followSimulationCar(state, state.distance === state.length ? Infinity : elapsed);
+    if (state.distance === state.length) {
+      state.running = false;
+      $('simulate').textContent = '再开一遍';
+      const arrival = state.narration.arrival(state.elapsed);
+      $('simulation-progress').textContent = arrival;
+      stopSpeech();
+      announce(arrival);
+      return;
+    }
+    const { status, text } = state.narration.update({
+      distance: state.distance, road: state.pose.road, speed, elapsed: state.elapsed,
+      voiceEnabled: voiceAvailable && $('simulation-voice').checked, busy: !!speech,
+    });
+    const progress = $('simulation-progress');
+    if (progress.textContent !== status) progress.textContent = status;
+    if (text) {
+      stopSpeech();
+      announce(text);
+    }
+  }
+  state.frame = requestAnimationFrame(updateSimulation);
+}
+
+$('simulation-voice').onchange = () => {
+  if (!$('simulation-voice').checked) stopSpeech();
+  $('simulation-voice-status').textContent = '';
+};
+
+$('simulate').onclick = () => {
+  const state = simulation;
+  if (!state) return;
+  if (state.running) {
+    pauseSimulation();
+    return;
+  }
+  state.overview ??= { center: map.getCenter(), zoom: map.getZoom(), rotation: map.getRotation() };
+  if (!state.narration || state.distance === state.length) {
+    state.distance = 0;
+    state.elapsed = 0;
+    state.narration = createReplayNarration(state, state.trip);
+    state.pose = state.poseAt(0);
+    state.cameraBearing = undefined;
+    $('local-process').open = false;
+    stopSpeech();
+    if (voiceAvailable) $('simulation-voice-status').textContent = '';
+    const summary = state.narration.start(Number($('simulation-speed').value));
+    const speaking = announce(summary);
+    state.summaryUntil = speaking ? performance.now() + 12_000 : 0;
+    $('simulation-progress').textContent = speaking ? summary : '正在模拟行驶';
+  }
+  state.running = true;
+  map.setZoom(simulationMapZoom, true);
+  followSimulationCar(state, 0);
+  state.previousTime = performance.now();
+  $('simulate').textContent = '暂停模拟';
+  state.frame = requestAnimationFrame(updateSimulation);
+};
+window.addEventListener('pagehide', pauseSimulation);
+
+async function loadCameras() {
+  if (!cameraRequest) cameraRequest = (async () => {
+    const response = await fetch('./cardududu-cameras.json');
+    if (!response.ok) throw Error('无法加载本地点位文件');
+    const snapshot = await response.json();
+    if (snapshot.coordinateSystem !== 'GCJ-02' || !Array.isArray(snapshot.cameras)) throw Error('点位文件格式错误');
+    cameras = snapshot.cameras;
+    return cameras;
+  })().catch(error => {
+    cameraRequest = undefined;
+    throw error;
+  });
+  return cameraRequest;
+}
+
+function drawCameraPoints() {
+  if (!blockerLayer) return;
+  if (picking) {
+    blockerLayer.setGeometries([]);
+    return;
+  }
+  const marked = new Set(points.map(point => point.id));
+  const bounds = map.getBounds();
+  const nearby = bounds ? cameras.filter(point => !marked.has(point.id) && bounds.contains(position(point))) : [];
+  blockerLayer.setGeometries([
+    ...nearby.map(point => ({
+      id: String(point.id), styleId: 'nearby', position: position(point),
+      properties: { description: [point.name ?? point.id, point.tags].filter(Boolean).join(' · ') },
+    })),
+    ...points.map(point => ({
+      id: String(point.id), styleId: point.matched === false ? 'review' : 'blocker', position: position(point),
+      properties: { description: pointDescription(point) },
+    })),
+  ]);
+}
+
+let cameraDrawTimer;
+function scheduleCameraDraw() {
+  if (cameraDrawTimer) return;
+  cameraDrawTimer = setTimeout(() => {
+    cameraDrawTimer = undefined;
+    drawCameraPoints();
+  }, simulation?.running ? 500 : 120);
+}
+
+async function ensureMap() {
+  if (map) return;
+  if (loadingMap) return loadingMap;
+  loadingMap = (async () => {
+    $('map-status').textContent = `正在加载${providerName}地图…`;
+    map = await loadTencentMap();
+    const createLayer = tencentOverlayLayer;
+    routeLayer = createLayer('route');
+    blockerLayer = createLayer('marker');
+    endpointLayer = createLayer('marker');
+    map.on('click', event => {
+      if (!picking) return;
+      const clicked = event.latLng;
+      if (!clicked) return;
+      pickedPoint = { latitude: clicked.getLat(), longitude: clicked.getLng() };
+      endpointLayer.setGeometries([{ id: picking, position: position(pickedPoint) }]);
+      $('status').textContent = coordinateText(pickedPoint);
+      $('confirm-pick').disabled = false;
+    });
+    $('map-status').textContent = '';
+    for (const event of ['bounds_changed']) {
+      map.on(event, scheduleCameraDraw);
+    }
+    const viewEvents = ['pan', 'zoom', 'rotate', 'pitch', 'resize'];
+    for (const event of viewEvents) map.on(event, () => {
+      if (simulation?.running) return;
+      drawSimulationCar();
+      drawSimulationTurn();
+    });
+    loadCameras().then(drawCameraPoints).catch(error => {
+      $('map-status').textContent = error.message;
+    });
+    draw();
+  })();
+  try { await loadingMap; }
+  catch (error) {
+    $('map-status').textContent = `${providerName}地图加载失败：` + (error.message || String(error));
+    throw error;
+  } finally { loadingMap = undefined; }
+}
+
+function draw() {
+  if (!routeLayer) return;
+  const lines = [];
+  if (base) lines.push({ id: 'base', styleId: 'base', paths: base.coordinates.map(position) });
+  if (current) lines.push({ id: 'current', styleId: currentStyle, paths: current.coordinates.map(position) });
+  routeLayer.setGeometries(lines);
+  drawCameraPoints();
+  if (current && !didFit) {
+    const coordinates = current.coordinates;
+    const bounds = new window.TMap.LatLngBounds();
+    coordinates.forEach(point => bounds.extend(position(point)));
+    map.fitBounds(bounds, { padding: 40 });
+    didFit = true;
+  }
+}
+const defaultPlaces = new Map([
+  ['联想全球总部', { longitude: 116.272825, latitude: 40.047479 }],
+  ['龙跃苑四区', { longitude: 116.347597, latitude: 40.073371 }],
+  ['龙跃苑三区', { longitude: 116.352470, latitude: 40.073428 }],
+]);
+async function resolvePlace(text, signal) {
+  if (defaultPlaces.has(text)) return defaultPlaces.get(text);
+  const parts = text.split(/[,，]/).map((part) => part.trim());
+  if (parts.length === 2 && parts.every(Boolean)) {
+    const [longitude, latitude] = parts.map(Number);
+    if (Number.isFinite(longitude) && Math.abs(longitude) <= 180 && Number.isFinite(latitude) && Math.abs(latitude) <= 85) {
+      return { longitude, latitude };
+    }
+  }
+  {
+    const url = new URL('https://apis.map.qq.com/ws/geocoder/v1/');
+    url.search = new URLSearchParams({ address: text, key: tencentKey });
+    const response = await tencentJsonp(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]) });
+    const data = await response.json();
+    if (data.status === 0 && data.result?.location) {
+      return { longitude: data.result.location.lng, latitude: data.result.location.lat };
+    }
+    throw Error(`找不到地点「${text}」，请补充城市或输入经纬度。`);
+  }
+}
+
+function navigationUrl(origin, destination, from, to) {
+  const url = new URL('https://apis.map.qq.com/uri/v1/routeplan');
+  url.search = new URLSearchParams({
+    type: 'drive', from, to,
+    fromcoord: `${origin.latitude},${origin.longitude}`,
+    tocoord: `${destination.latitude},${destination.longitude}`,
+    referer: tencentKey,
+  });
+  return url.href;
+}
+
+function coordinateText({ longitude, latitude }) {
+  return `${longitude.toFixed(6)}, ${latitude.toFixed(6)}`;
+}
+
+function returnToInput() {
+  controller?.abort();
+  clearSimulation();
+  picking = pickedPoint = undefined;
+  $('confirm-pick').hidden = true;
+  $('navigation-screen').hidden = true;
+  $('input-screen').hidden = false;
+  $('next').disabled = false;
+  $('origin').focus();
+}
+
+$('back').onclick = returnToInput;
+$('confirm-pick').onclick = () => {
+  if (!picking || !pickedPoint) return;
+  const id = picking;
+  $(id).value = coordinateText(pickedPoint);
+  returnToInput();
+  $(id).focus();
+};
+
+async function pickFromMap(id) {
+  controller?.abort();
+  clearSimulation();
+  picking = id;
+  pickedPoint = undefined;
+  $('input-screen').hidden = true;
+  $('navigation-screen').hidden = false;
+  $('trip').textContent = id === 'origin' ? '地图选起点' : '地图选终点';
+  $('status').textContent = '点一下地图上的位置，再确认。';
+  $('point-detail').textContent = '';
+  $('connection-detail').hidden = true;
+  $('local-process').hidden = true;
+  $('navigate').hidden = true;
+  $('handoff').hidden = true;
+  $('confirm-pick').hidden = false;
+  $('confirm-pick').disabled = true;
+  current = base = undefined;
+  points = [];
+  didFit = false;
+  try {
+    await ensureMap();
+    if (picking !== id) return;
+    endpointLayer.setGeometries([]);
+    draw();
+  } catch (error) {
+    if (picking === id) $('status').textContent = error.message;
+  }
+}
+
+$('pick-origin').onclick = () => pickFromMap('origin');
+$('pick-destination').onclick = () => pickFromMap('destination');
+
+$('swap').onclick = () => {
+  const origin = $('origin'), destination = $('destination');
+  [origin.value, destination.value] = [destination.value, origin.value];
+};
+
+function calculateLocalRoute(cameras, origin, destination, signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const worker = new Worker('./local-road-router.mjs', { type: 'module' });
+    function finish(error, result) {
+      signal.removeEventListener('abort', abort);
+      worker.terminate();
+      if (error) reject(error);
+      else resolve(result);
+    }
+    const abort = () => finish(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    worker.onerror = () => finish(Error('无法启动本地算路，请刷新后重试。'));
+    worker.onmessage = ({ data }) => {
+      if (data.progress) showLocalProgress(data.progress);
+      else if (data.error) finish(Error(data.error));
+      else finish(null, data.result);
+    };
+    worker.postMessage({ cameras, origin, destination });
+  });
+}
+
+function showLocalProgress(event) {
+  const whole = value => Number.isFinite(value) ? Math.round(value).toLocaleString('zh-CN') : '未找到';
+  const { stage } = event;
+  let text;
+  switch (stage) {
+    case 'loaded': text = `已读取 ${event.tiles ? whole(event.tiles) + ' 块路网、' : ''}${whole(event.records)} 条记录、${whole(event.cameras)} 个点位`; break;
+    case 'graph': text = `已建立 ${whole(event.nodes)} 个道路节点和 ${whole(event.directedEdges)} 条有方向的路段`; break;
+    case 'snap': text = `最近道路距起点 ${whole(event.originGap)} 米、距终点 ${whole(event.destinationGap)} 米`; break;
+    case 'search': text = `已搜索 ${whole(event.visited)} 条路段，排除 ${whole(event.excluded)} 条命中点位的路段`; break;
+    case 'review': text = `已复核整条路线，${whole(event.blockers)} 个需避让点`; break;
+    default: return;
+  }
+  const list = $('local-steps');
+  let item = list.querySelector(`[data-stage="${stage}"]`);
+  if (!item) {
+    item = document.createElement('li');
+    item.dataset.stage = stage;
+    list.append(item);
+  }
+  item.textContent = text;
+  if (stage !== 'review') $('status').textContent = text;
+}
+
+function offerRouteExport(route, originName, destinationName, source) {
+  const button = $('export-route');
+  button.onclick = () => {
+    const data = exportCustomRoute(route, { originName, destinationName, source });
+    const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'smartmap-route.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  button.hidden = false;
+}
+
+$('form').onsubmit = async event => {
+  event.preventDefault();
+  if ($('next').disabled) return;
+  controller = new AbortController();
+  const { signal } = controller;
+  const from = $('origin').value.trim(), to = $('destination').value.trim();
+  if (!from || !to) return;
+
+  clearSimulation();
+  $('next').disabled = true;
+  $('input-screen').hidden = true;
+  $('navigation-screen').hidden = false;
+  $('confirm-pick').hidden = true;
+  $('export-route').hidden = true;
+  $('export-route').onclick = null;
+  $('navigate').hidden = true;
+  $('handoff').hidden = true;
+  $('trip').textContent = `${from} → ${to}`;
+  $('point-detail').textContent = '';
+  $('connection-detail').hidden = true;
+  $('connection-detail').textContent = '';
+  $('local-steps').replaceChildren();
+  $('local-process').hidden = !useLocalRoads;
+  $('local-process').open = useLocalRoads;
+  $('status').textContent = '正在准备路线…';
+  $('back').focus();
+  current = base = undefined;
+  points = [];
+  didFit = false;
+  draw();
+
+  try {
+    await ensureMap();
+    signal.throwIfAborted();
+    endpointLayer.setGeometries([]);
+    const [routeCameras, origin, destination] = await Promise.all([
+      loadCameras(), resolvePlace(from, signal), resolvePlace(to, signal),
+    ]);
+    signal.throwIfAborted();
+    if (coordinateText(origin) === coordinateText(destination)) throw Error('起点和终点不能相同。');
+    if (useLocalRoads) {
+      $('status').textContent = '正在用本地路网算路…';
+      const result = await calculateLocalRoute(routeCameras, origin, destination, signal);
+      signal.throwIfAborted();
+      if (!result.route || result.blockers.length) {
+        if (result.reason === 'OUTSIDE_LOCAL_COVERAGE') throw Error('这个起点或终点超出了本地路网覆盖范围。');
+        throw Error(result.reason === 'ENDPOINT_NOT_ON_ROAD'
+          ? '起点或终点附近没有足够近的公共道路。' : '本地路网暂未找到通过点位复核的连通路线。');
+      }
+      current = result.route;
+      currentStyle = 'current';
+      endpointLayer.setGeometries([
+        { id: 'origin', position: position(current.coordinates[0]) },
+        { id: 'destination', position: position(current.coordinates.at(-1)) },
+      ]);
+      draw();
+      $('status').textContent = `本地路线预览 · ${(result.distanceMeters / 1000).toFixed(2)} 公里 · 0 个需避让点`;
+      $('connection-detail').hidden = false;
+      $('connection-detail').textContent = `公共道路接入点距原起点约 ${Math.round(result.originGapMeters)} 米、距原终点约 ${Math.round(result.destinationGapMeters)} 米。`;
+      $('map-status').textContent = '路网 © OpenStreetMap 贡献者';
+      offerRouteExport(current, from, to, 'local');
+      prepareSimulation(current, to, result.destinationGapMeters);
+      return;
+    }
+    const serviceOptions = { apiKey: tencentKey, fetchImpl: tencentJsonp, avoidanceAreaLimit: 32 };
+    const plan = createRoutePlanner({ ...serviceOptions, cameras: routeCameras, prioritizeBestBlockers: true,
+      includePointReview: true, requestIntervalMs: 2000, initialRequestCount });
+
+    endpointLayer.setGeometries([{ id: 'origin', position: position(origin) },
+      { id: 'destination', position: position(destination) }]);
+    const result = await plan({ origin, destination, coordinateSystem: 'GCJ-02',
+      exploreSegments: true, exploreParallelLinks: true, joinVerifiedSegments: true, useAvoidanceAreas: true, allowUnverifiedPreview: true }, {
+      signal,
+      onProgress: async event => {
+        signal.throwIfAborted();
+        if (event.stage === 'integration-summary') {
+          const { shortRequests, shortReturned, shortPassed, wholeRequests, wholeReturned, wholeKept, wholePassed, parallelRequests, parallelPassed, partialLinks, clusterRequests } = event;
+          $('connection-detail').textContent = `后段测试 ${shortRequests} 次，短段返回 ${shortReturned}，通过 ${shortPassed}；整程重算 ${wholeRequests} 次，返回 ${wholeReturned}，保留短段 ${wholeKept}，通过 ${wholePassed}。`
+            + (parallelRequests ? ` 平行道路连接测试 ${parallelRequests} 次，通过 ${parallelPassed}。` : '')
+            + (partialLinks ? ` 另有 ${partialLinks} 条短段绕过目标点后参与整程复核。` : '')
+            + (clusterRequests ? ` 相邻点联合绕行测试 ${clusterRequests} 次。` : '');
+        }
+        if (event.stage === 'segment-integration') $('status').textContent = event.connectionStyle === 'cluster' ? '正在尝试连续绕开相邻点…' : event.connectionStyle === 'across' ? '正在试探跨侧连接…' : event.parallel ? '正在试探小路连接…' : '正在验证后段接路…';
+        if (event.stage === 'segment-approach') $('status').textContent = '正在验证小路两端的接法…';
+        if (event.stage === 'local-assembly') $('status').textContent = '正在连接已算出的路段…';
+        if (event.stage === 'initial-request') {
+          $('status').textContent = `算路中 ${event.initialCompleted}/${event.initialTotal}`;
+        }
+        if (!event.route) return;
+        const { kind, bestRoute } = event.exploration;
+        current = event.route;
+        points = event.blockers;
+        currentStyle = kind === 'selected' ? 'current' : 'exploring';
+        base = kind === 'initial' ? bestRoute : undefined;
+        if (kind === 'initial') didFit = false;
+        draw();
+        if (kind === 'initial') await new Promise(resolve => setTimeout(resolve, 350));
+      },
+    });
+
+    signal.throwIfAborted();
+    current = result.route;
+    currentStyle = 'current';
+    base = undefined;
+    points = result.routePointReview ?? points;
+    didFit = false;
+    draw();
+    const { distanceMeters, durationSeconds } = result.route;
+    const distance = Number.isFinite(distanceMeters) ? `${(distanceMeters / 1000).toFixed(1)} 公里` : '';
+    const duration = Number.isFinite(durationSeconds) ? `约 ${Math.max(1, Math.round(durationSeconds / 60))} 分钟` : '';
+    const assembled = result.optimizationMode === 'verified-segments';
+    $('status').textContent = [assembled ? '分段路线预览' : '', distance, duration].filter(Boolean).join(' · ') || '路线已规划';
+    $('navigate').textContent = assembled ? '在地图中重算' : '开始导航';
+    $('handoff').textContent = assembled
+      ? '地图应用会另算路线，可能不经过预览中的小路。' : '地图应用可能重新规划路线。';
+    $('navigate').href = navigationUrl(origin, destination, from, to);
+    $('navigate').hidden = false;
+    $('handoff').hidden = false;
+    offerRouteExport(current, from, to, result.optimizationMode);
+    prepareSimulation(current, to);
+  } catch (error) {
+    if (!signal.aborted) {
+      $('status').textContent = error.name === 'TimeoutError' ? '请求超时，请返回重试。' : error.message;
+      $('connection-detail').hidden = !$('connection-detail').textContent;
+    }
+  }
+};
+</script>
+</html>
