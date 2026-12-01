@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDisplayName</key>
+    <string>SmartMap</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>使用当前位置填写可编辑的起点并提供导航。腾讯位置服务会根据坐标查询起点地址。启用锁屏导航后，锁屏期间也会更新导航进度。</string>
+    <key>NSLocationTemporaryUsageDescriptionDictionary</key>
+    <dict>
+        <key>DrivingNavigation</key>
+        <string>临时使用精确位置来确定起点道路，并判断何时提示转向或偏航。</string>
+    </dict>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>location</string>
+    </array>
+    <key>TencentWebServiceKey</key>
+    <string>$(TENCENT_WEB_SERVICE_KEY)</string>
+    <key>UILaunchScreen</key>
+    <dict/>
+</dict>
+</plist>

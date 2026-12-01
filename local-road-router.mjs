@@ -1,0 +1,354 @@
+import { createPointReviewer } from './route-planner.mjs';
+
+const metersPerDegree = 111195;
+const publicValues = new Set(['yes', 'designated', 'permissive', 'official']);
+const driveable = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?$/;
+const earthRadius = 6378245;
+const eccentricity = 0.006693421622965943;
+
+export function toGcj02({ lat, lon }) {
+  const x = lon - 105, y = lat - 35;
+  const harmonic = (20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2 / 3;
+  const dy = -100 + 2 * x + 3 * y + .2 * y * y + .1 * x * y + .2 * Math.sqrt(Math.abs(x))
+    + harmonic + (20 * Math.sin(y * Math.PI) + 40 * Math.sin(y / 3 * Math.PI)) * 2 / 3
+    + (160 * Math.sin(y / 12 * Math.PI) + 320 * Math.sin(y / 30 * Math.PI)) * 2 / 3;
+  const dx = 300 + x + 2 * y + .1 * x * x + .1 * x * y + .1 * Math.sqrt(Math.abs(x))
+    + harmonic + (20 * Math.sin(x * Math.PI) + 40 * Math.sin(x / 3 * Math.PI)) * 2 / 3
+    + (150 * Math.sin(x / 12 * Math.PI) + 300 * Math.sin(x / 30 * Math.PI)) * 2 / 3;
+  const rad = lat * Math.PI / 180;
+  const magic = 1 - eccentricity * Math.sin(rad) ** 2;
+  return {
+    latitude: lat + 180 * dy / ((earthRadius * (1 - eccentricity) / magic ** 1.5) * Math.PI),
+    longitude: lon + 180 * dx / (earthRadius / Math.sqrt(magic) * Math.cos(rad) * Math.PI),
+  };
+}
+
+function distance(a, b) {
+  return metersPerDegree * Math.hypot(a.latitude - b.latitude,
+    (a.longitude - b.longitude) * Math.cos((a.latitude + b.latitude) * Math.PI / 360));
+}
+
+function project(point, edge) {
+  const scale = Math.cos(point.latitude * Math.PI / 180);
+  const x = (edge.to.longitude - edge.from.longitude) * scale, y = edge.to.latitude - edge.from.latitude;
+  const px = (point.longitude - edge.from.longitude) * scale, py = point.latitude - edge.from.latitude;
+  const fraction = Math.max(0, Math.min(1, (px * x + py * y) / (x * x + y * y)));
+  const snapped = {
+    latitude: edge.from.latitude + (edge.to.latitude - edge.from.latitude) * fraction,
+    longitude: edge.from.longitude + (edge.to.longitude - edge.from.longitude) * fraction,
+  };
+  return { edge, snapped, gap: distance(point, snapped), fraction };
+}
+
+function permitted(tags) {
+  const mode = tags.motorcar ?? tags.motor_vehicle ?? tags.vehicle ?? tags.access;
+  return (!mode || publicValues.has(mode))
+    && !Object.keys(tags).some(key => /^(access|motorcar|motor_vehicle|vehicle|oneway)(:.*)?:conditional$/.test(key));
+}
+
+function turnRules(elements) {
+  const rules = new Map(), unsupportedWays = new Set();
+  for (const { type, tags = {}, members = [] } of elements) {
+    if (type !== 'relation' || !tags.type?.startsWith('restriction')) continue;
+    if ((tags.except ?? '').split(/[;,]/).some(mode => ['motorcar', 'motor_vehicle', 'vehicle'].includes(mode.trim()))) continue;
+    const rule = tags['restriction:motorcar'] ?? tags['restriction:motor_vehicle'] ?? tags.restriction;
+    const from = members.filter(member => member.role === 'from' && member.type === 'way');
+    const to = members.filter(member => member.role === 'to' && member.type === 'way');
+    const via = members.filter(member => member.role === 'via');
+    if (!rule || via.length !== 1 || via[0].type !== 'node' || Object.keys(tags).some(key => key.endsWith(':conditional'))) {
+      // Until a conditional or via-way restriction can be expanded, avoid its
+      // via ways (or both endpoint ways if no via way is listed).
+      for (const way of (via.some(member => member.type === 'way') ? via : [...from, ...to])) {
+        if (way.type === 'way') unsupportedWays.add(way.ref);
+      }
+      continue;
+    }
+    for (const member of from) {
+      const key = via[0].ref + ':' + member.ref;
+      if (!rules.has(key)) rules.set(key, []);
+      rules.get(key).push({ only: rule.startsWith('only_'), ways: new Set(to.map(way => way.ref)),
+        uTurn: rule === 'no_u_turn' });
+    }
+  }
+  return { rules, unsupportedWays };
+}
+
+export function routeOnLocalRoads(elements, cameras, origin, destination, options = {}) {
+  const result = searchRoads(elements, cameras, origin, destination, options);
+  // An address inside a compound can be closest to a disconnected road.
+  // Try more public road connections within the existing snap radius.
+  if (result.reason !== 'NO_CLEAR_CONNECTED_ROUTE' || (options.snapLimitMeters ?? 85) <= 30) return result;
+  return searchRoads(elements, cameras, origin, destination, options, true);
+}
+
+function searchRoads(elements, cameras, origin, destination, {
+  convert = toGcj02, snapLimitMeters = 85, onProgress = () => {}, originHeading,
+}, widenEndpoints = false) {
+  const points = new Map(), edges = new Map(), roadNodes = new Set();
+  const review = createPointReviewer(cameras);
+  const { rules, unsupportedWays } = turnRules(elements);
+  for (const node of elements) {
+    if (node.type === 'node') points.set(node.id, { id: node.id, ...convert(node), tags: node.tags ?? {} });
+  }
+  function addEdge(from, to, way, name, kind, speed, forward) {
+    if (!from || !to) return;
+    const meters = distance(from, to);
+    if (meters < .05) return;
+    const edge = { from, to, way, name, kind, meters, forward,
+      seconds: meters / speed * 3.6, physicalFrom: from.id, physicalTo: to.id };
+    if (!edges.has(from.id)) edges.set(from.id, []);
+    edges.get(from.id).push(edge);
+    roadNodes.add(from);
+    roadNodes.add(to);
+  }
+  for (const { type, id, tags = {}, nodes = [] } of elements) {
+    if (type !== 'way' || !driveable.test(tags.highway) || unsupportedWays.has(id) || !permitted(tags)) continue;
+    if (['driveway', 'parking_aisle', 'drive-through', 'emergency_access'].includes(tags.service)) continue;
+    const oneWay = tags['oneway:motorcar'] ?? tags['oneway:motor_vehicle'] ?? tags.oneway
+      ?? (tags.junction === 'roundabout' || tags.highway === 'motorway' ? 'yes' : 'no');
+    if (!['yes', '1', 'true', '-1', 'no', '0', 'false'].includes(oneWay)) continue;
+    const name = tags['name:zh'] ?? tags.name ?? '';
+    const kind = /辅路/.test(name) ? 'side' : /主路/.test(name) || tags.highway === 'motorway' ? 'main' : 'unknown';
+    const speed = Number(tags.maxspeed) || (/motorway|trunk/.test(tags.highway) ? 65 : /primary|secondary/.test(tags.highway) ? 40 : 25);
+    for (let i = 1; i < nodes.length; i++) {
+      const from = points.get(nodes[i - 1]), to = points.get(nodes[i]);
+      if (oneWay !== '-1') addEdge(from, to, id, name, kind, speed, true);
+      if (['-1', 'no', '0', 'false'].includes(oneWay)) addEdge(to, from, id, name, kind, speed, false);
+    }
+  }
+  const physicalEdges = [...edges.values()].flat();
+  const bounds = { west: Infinity, east: -Infinity, south: Infinity, north: -Infinity };
+  for (const node of roadNodes) {
+    bounds.west = Math.min(bounds.west, node.longitude);
+    bounds.east = Math.max(bounds.east, node.longitude);
+    bounds.south = Math.min(bounds.south, node.latitude);
+    bounds.north = Math.max(bounds.north, node.latitude);
+  }
+  // A little padding lets places immediately beside a coverage edge snap to it.
+  const outside = point => point.longitude < bounds.west - .002 || point.longitude > bounds.east + .002
+    || point.latitude < bounds.south - .002 || point.latitude > bounds.north + .002;
+  if (roadNodes.size && (outside(origin) || outside(destination))) {
+    return { reason: 'OUTSIDE_LOCAL_COVERAGE', roadNodes: roadNodes.size };
+  }
+  onProgress({ stage: 'graph', nodes: roadNodes.size, directedEdges: physicalEdges.length });
+
+  const nearest = place => {
+    let gap = Infinity;
+    const nearby = [];
+    for (const edge of physicalEdges) {
+      const candidate = project(place, edge);
+      gap = Math.min(gap, candidate.gap);
+      if (candidate.gap <= snapLimitMeters) nearby.push(candidate);
+    }
+    return { gap, candidates: nearby.filter(item => widenEndpoints || item.gap <= gap + 30)
+      .sort((a, b) => a.gap - b.gap).slice(0, widenEndpoints ? 64 : 12) };
+  };
+  const startSnap = nearest(origin), endSnap = nearest(destination);
+  onProgress({ stage: 'snap', originGap: startSnap.gap, destinationGap: endSnap.gap });
+
+  if (!startSnap.candidates.length || !endSnap.candidates.length) {
+    return { reason: 'ENDPOINT_NOT_ON_ROAD', roadNodes: roadNodes.size,
+      originGapMeters: startSnap.gap, destinationGapMeters: endSnap.gap,
+      originNeedsRoad: !startSnap.candidates.length, destinationNeedsRoad: !endSnap.candidates.length };
+  }
+
+  const finishes = new Map();
+  const shortEdge = (edge, from, to, proportion) => ({
+    ...edge, from, to, meters: edge.meters * proportion, seconds: edge.seconds * proportion,
+  });
+  for (const [index, item] of endSnap.candidates.entries()) {
+    const { edge, snapped, gap, fraction } = item;
+    if (fraction <= 0.0001 || fraction >= 0.9999) {
+      const node = fraction <= 0.0001 ? edge.from : edge.to;
+      finishes.set(node.id, Math.min(gap, finishes.get(node.id) ?? Infinity));
+      continue;
+    }
+    const node = { ...snapped, id: 'end-' + index, tags: {} };
+    const arrival = shortEdge(edge, edge.from, node, fraction);
+    edges.get(edge.from.id).push(arrival);
+    finishes.set(node.id, gap);
+  }
+  const pending = [], cost = new Map(), parent = new Map();
+  let visited = 0, excluded = 0;
+  const reportSearch = () => onProgress({ stage: 'search', visited, excluded });
+  function enqueue(edge, seconds, previous) {
+    if (seconds >= (cost.get(edge) ?? Infinity)) return;
+    if (edge.allowed === undefined) {
+      edge.allowed = !review({ coordinates: [edge.from, edge.to],
+        roadNames: ['', edge.name], roadClasses: ['unknown', edge.kind] }).length;
+      if (!edge.allowed) excluded++;
+    }
+    if (!edge.allowed) return;
+    cost.set(edge, seconds);
+    if (previous) parent.set(edge, previous);
+    let lo = 0, hi = pending.length;
+    while (lo < hi) {
+      const middle = (lo + hi) >> 1;
+      if (pending[middle].seconds < seconds) lo = middle + 1;
+      else hi = middle;
+    }
+    pending.splice(lo, 0, { edge, seconds });
+  }
+  const gapCost = 4;
+  const startCost = (edge, gap) => {
+    if (!Number.isFinite(originHeading)) return edge.seconds + gap * gapCost;
+    const east = (edge.to.longitude - edge.from.longitude) * Math.cos(edge.from.latitude * Math.PI / 180);
+    const north = edge.to.latitude - edge.from.latitude;
+    const bearing = Math.atan2(east, north) * 180 / Math.PI;
+    const difference = Math.abs((bearing - originHeading + 540) % 360 - 180);
+    // Prefer the carriageway the device is moving along, with a tolerance for bends.
+    return edge.seconds + gap * gapCost + Math.max(0, difference - 35) * 1.5;
+  };
+  for (const [index, { edge, snapped, gap, fraction }] of startSnap.candidates.entries()) {
+    if (fraction <= 0.0001 || fraction >= 0.9999) {
+      const node = fraction <= 0.0001 ? edge.from : edge.to;
+      for (const next of edges.get(node.id) ?? []) enqueue(next, startCost(next, gap));
+      continue;
+    }
+    const node = { ...snapped, id: 'start-' + index, tags: {} };
+    const departure = shortEdge(edge, node, edge.to, 1 - fraction);
+    enqueue(departure, startCost(departure, gap));
+    for (const target of endSnap.candidates) {
+      if (target.edge !== edge || target.fraction <= fraction || target.fraction >= 0.9999) continue;
+      const directEnd = { ...target.snapped, id: 'direct-' + index + '-' + target.fraction, tags: {} };
+      finishes.set(directEnd.id, target.gap);
+      const direct = shortEdge(edge, node, directEnd, target.fraction - fraction);
+      enqueue(direct, startCost(direct, gap));
+    }
+  }
+  function exitsAfter(edge) {
+    const tags = edge.to.tags;
+    if (!permitted(tags) || (tags.barrier && !publicValues.has(tags.motor_vehicle ?? tags.access)
+      && !['cattle_grid', 'toll_booth', 'border_control', 'entrance'].includes(tags.barrier))) return [];
+    const restrictions = rules.get(edge.to.id + ':' + edge.way) ?? [];
+    return (edges.get(edge.to.id) ?? []).filter(next => next.physicalTo !== edge.physicalFrom
+      && !restrictions.some(rule => rule.only ? !rule.ways.has(next.way) : !rule.uTurn && rule.ways.has(next.way)));
+  }
+  let selected, selectedCost = Infinity;
+  while (pending.length) {
+    const { edge, seconds } = pending.shift();
+    if (seconds !== cost.get(edge)) continue;
+    if (seconds >= selectedCost) break;
+    if (++visited % 500 === 0) reportSearch();
+    if (finishes.has(edge.to.id) && seconds + finishes.get(edge.to.id) * gapCost < selectedCost) {
+      selected = edge;
+      selectedCost = seconds + finishes.get(edge.to.id) * gapCost;
+    }
+    for (const next of exitsAfter(edge)) {
+      enqueue(next, seconds + next.seconds + (edge.way === next.way ? 0 : 2), edge);
+    }
+  }
+  reportSearch();
+  if (!selected) return { reason: 'NO_CLEAR_CONNECTED_ROUTE', roadNodes: roadNodes.size };
+  const path = [];
+  for (let edge = selected; edge; edge = parent.get(edge)) path.push(edge);
+  path.reverse();
+  const coordinates = [path[0].from, ...path.map(edge => edge.to)];
+  const junctions = [], trafficSignals = [];
+  const bearing = (a, b) => Math.atan2((b.longitude - a.longitude) * Math.cos(b.latitude * Math.PI / 180),
+    b.latitude - a.latitude) * 180 / Math.PI;
+  let meters = 0;
+  for (let index = 0; index < path.length - 1; index++) {
+    const incoming = path[index], next = path[index + 1], node = incoming.to;
+    meters += metersPerDegree * Math.hypot(node.latitude - incoming.from.latitude,
+      (node.longitude - incoming.from.longitude) * Math.cos(node.latitude * Math.PI / 180));
+    const signalDirection = node.tags['traffic_signals:direction'];
+    if (node.tags.highway === 'traffic_signals'
+      && (!signalDirection || signalDirection === (incoming.forward ? 'forward' : 'backward'))) {
+      trafficSignals.push(meters);
+    }
+    const exits = [...new Set(exitsAfter(incoming).map(edge => edge.physicalTo))];
+    if (exits.length < 2) continue;
+    const approach = bearing(points.get(incoming.physicalFrom), node);
+    const branches = exits.map(id => {
+      const angle = (bearing(node, points.get(id)) - approach + 540) % 360 - 180;
+      const direction = Math.abs(angle) <= 30 ? '直行'
+        : Math.abs(angle) >= 150 ? '掉头' : angle < 0 ? '左转' : '右转';
+      return { angle, direction, selected: id === next.physicalTo };
+    }).sort((a, b) => a.angle - b.angle);
+    junctions.push({ distance: meters, branches: branches.map(({ direction, selected }) => ({ direction, selected })) });
+  }
+  const route = { coordinates: coordinates.map(({ latitude, longitude }) => ({ latitude, longitude })),
+    roadNames: ['', ...path.map(edge => edge.name)], roadClasses: ['unknown', ...path.map(edge => edge.kind)] };
+  const blockers = review(route);
+  onProgress({ stage: 'review', blockers: blockers.length });
+  const segmentSeconds = path.map((edge, index) =>
+    edge.seconds + (index > 0 && path[index - 1].way !== edge.way ? 2 : 0));
+  return { route, blockers, junctions, trafficSignals, distanceMeters: path.reduce((sum, edge) => sum + edge.meters, 0),
+    durationSeconds: segmentSeconds.reduce((sum, seconds) => sum + seconds, 0), segmentSeconds,
+    originGapMeters: distance(origin, coordinates[0]), destinationGapMeters: distance(destination, coordinates.at(-1)),
+    roadNodes: roadNodes.size };
+}
+
+
+export function roadTileKeys(manifest, origin, destination, padding) {
+  const toTile = coordinate => Math.floor(coordinate / manifest.tileSize);
+  const west = toTile(Math.min(origin.longitude, destination.longitude) - padding);
+  const east = toTile(Math.max(origin.longitude, destination.longitude) + padding);
+  const south = toTile(Math.min(origin.latitude, destination.latitude) - padding);
+  const north = toTile(Math.max(origin.latitude, destination.latitude) + padding);
+  return manifest.tiles.filter(key => {
+    const [x, y] = key.split('-').map(Number);
+    return x >= west && x <= east && y >= south && y <= north;
+  });
+}
+
+export async function routeFromTileFiles(cameras, origin, destination, { onProgress = () => {}, fetchTile = fetch, signal, originHeading } = {}) {
+  const manifestResponse = await fetchTile('./local-road-tiles/manifest.json', { signal });
+  if (manifestResponse.status === 404) {
+    const response = await fetchTile('./local-road-network.json', { signal });
+    if (!response.ok) throw Error('本地路网文件未加载。');
+    const { elements } = await response.json();
+    onProgress({ stage: 'loaded', records: elements.length, cameras: cameras.length });
+    return routeOnLocalRoads(elements, cameras, origin, destination, { snapLimitMeters: 240, onProgress, originHeading });
+  }
+  if (!manifestResponse.ok) throw Error('城八区路网索引未加载。');
+  const manifest = await manifestResponse.json();
+  const signalNodes = new Map(manifest.trafficSignals?.nodes ?? []);
+  const [west, south, east, north] = manifest.bounds;
+  const outside = point => point.longitude < west - .02 || point.longitude > east + .02
+    || point.latitude < south - .02 || point.latitude > north + .02;
+  if (outside(origin) || outside(destination)) return { reason: 'OUTSIDE_LOCAL_COVERAGE' };
+
+  const loaded = new Set(), records = new Map();
+  let result = { reason: 'OUTSIDE_LOCAL_COVERAGE' };
+  // Coordinates passed from the map are GCJ-02; cells are WGS84. Padding
+  // covers the offset and leaves room for an alternate route.
+  for (const padding of [.025, .075]) {
+    const keys = roadTileKeys(manifest, origin, destination, padding).filter(key => !loaded.has(key));
+    if (!keys.length) continue;
+    for (let start = 0; start < keys.length; start += 6) {
+      await Promise.all(keys.slice(start, start + 6).map(async key => {
+        const response = await fetchTile(`./local-road-tiles/${key}.json`, { signal });
+        if (!response.ok) throw Error('有一块本地路网未加载，请刷新后重试。');
+        const { elements } = await response.json();
+        for (const element of elements) {
+          if (element.type === 'node' && signalNodes.has(element.id)) {
+            const direction = signalNodes.get(element.id);
+            element.tags = { ...element.tags, highway: 'traffic_signals' };
+            if (direction) element.tags['traffic_signals:direction'] = direction;
+          }
+          records.set(element.type + ':' + element.id, element);
+        }
+        loaded.add(key);
+      }));
+    }
+    onProgress({ stage: 'loaded', records: records.size, cameras: cameras.length, tiles: loaded.size });
+    result = routeOnLocalRoads([...records.values()], cameras, origin, destination, { snapLimitMeters: 240, onProgress, originHeading });
+    if (result.route && !result.blockers.length) break;
+  }
+  return result;
+}
+
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
+  self.onmessage = async ({ data: { cameras, origin, destination } }) => {
+    try {
+      const result = await routeFromTileFiles(cameras, origin, destination, {
+        onProgress: progress => self.postMessage({ progress }),
+      });
+      self.postMessage({ result });
+    } catch (error) {
+      self.postMessage({ error: error.message });
+    }
+  };
+}

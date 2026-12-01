@@ -1,0 +1,543 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 54;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A1C0A1000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A1C0A1000000000000000002 /* Assets.xcassets */; };
+		0B4A009D85FA72C5050FFD96 /* CurrentLocation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81F17AC38BF02C66930CC662 /* CurrentLocation.swift */; };
+		3368AD264401FDF44B23C4C6 /* CustomRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 916954247A71B6BDE6D77177 /* CustomRoute.swift */; };
+		34328EF810465FAF9B5ED264 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 493AA80FA180F0B33F6A050D /* Foundation.framework */; };
+		3CE1D0DF78C6B909F06DAB73 /* SmartMapUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9D270FEDF455F76FF2AECA /* SmartMapUITests.swift */; };
+		400891278638D0BE2D8030AE /* QMapKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2466266A13EE7F1D9D988F24 /* QMapKit.xcframework */; };
+		45958BF2AA9AF011475D61E0 /* SmartMapApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26F9B27360BFF8AA1B0842AF /* SmartMapApp.swift */; };
+		469EBE377B05296CE235EF3D /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 493AA80FA180F0B33F6A050D /* Foundation.framework */; };
+		4AC3A600A36E9441F3CB68F6 /* cardududu-cameras.json in Resources */ = {isa = PBXBuildFile; fileRef = C1E3E3FF4110F8478EFAD14D /* cardududu-cameras.json */; };
+		4AD3669FEFE25B97ED691858 /* RouteEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46DDAFBE98800DF32F98C3C1 /* RouteEngine.swift */; };
+		5B18F553795C3135562EEAAC /* local-road-tiles in Resources */ = {isa = PBXBuildFile; fileRef = 47BBBB5510255A88CB83E1FC /* local-road-tiles */; };
+		5C0AA7113A66CBEFD40426C3 /* route-planner.mjs in Resources */ = {isa = PBXBuildFile; fileRef = D8E4803268475CDCC61E7A4F /* route-planner.mjs */; };
+		5CBD2A2C64DB0CA82A1407F6 /* QMapKit.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 72219C405A78F9C4AE7FBB2B /* QMapKit.bundle */; };
+		6EEBA3E45447A6A585F69FF8 /* route-export.mjs in Resources */ = {isa = PBXBuildFile; fileRef = F1BB89054DB6752CDF81CDC1 /* route-export.mjs */; };
+		7BFA9E2AC7E56E8683A6B542 /* TencentRouteMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = C952D85831EB7553FC32ED5F /* TencentRouteMap.swift */; };
+		9B39569A65A0F972BD5FEDB2 /* TencentNativeMap.m in Sources */ = {isa = PBXBuildFile; fileRef = C9FD28D3AFA3839DFA09260D /* TencentNativeMap.m */; };
+		AB04601CE1AC23E150018646 /* RouteCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08ACBF09B1BC445E016791CB /* RouteCanvas.swift */; };
+		AB4EA3A2B04EC43A148B0CFD /* RouteDataUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A62B0725B291C51D3562B95 /* RouteDataUpdates.swift */; };
+		BA6DD8E1D66C6BC9C0A624CF /* QMapFoundationKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2FB18239F3347EE116E9E825 /* QMapFoundationKit.xcframework */; };
+		CD6054C7F7E6287BE584065C /* LiveRouteNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00EC22ED2B6AEF386912526 /* LiveRouteNavigation.swift */; };
+		F027B9005F1FF7C8B6CE66B9 /* local-road-router.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 3895D41918CFBBD4FDF80CAB /* local-road-router.mjs */; };
+		FDF7E24A554A14E87B710CF1 /* ios-routing.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 4D6C0B64AB26F1E783F6B6E0 /* ios-routing.mjs */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		CB8D7761E60F91917E20E92D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E92FE4A1CBB021629E1FAB06 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F5D17BFFAF7879000A496DFA;
+			remoteInfo = SmartMap;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		A1C0A1000000000000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		08ACBF09B1BC445E016791CB /* RouteCanvas.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RouteCanvas.swift; sourceTree = "<group>"; };
+		0D9D270FEDF455F76FF2AECA /* SmartMapUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SmartMapUITests.swift; sourceTree = "<group>"; };
+		2466266A13EE7F1D9D988F24 /* QMapKit.xcframework */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = wrapper.xcframework; name = QMapKit.xcframework; path = Vendor/QMapKit.xcframework; sourceTree = "<group>"; };
+		26F9B27360BFF8AA1B0842AF /* SmartMapApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SmartMapApp.swift; sourceTree = "<group>"; };
+		2A62B0725B291C51D3562B95 /* RouteDataUpdates.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RouteDataUpdates.swift; sourceTree = "<group>"; };
+		2FB18239F3347EE116E9E825 /* QMapFoundationKit.xcframework */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = wrapper.xcframework; name = QMapFoundationKit.xcframework; path = Vendor/QMapFoundationKit.xcframework; sourceTree = "<group>"; };
+		3895D41918CFBBD4FDF80CAB /* local-road-router.mjs */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "local-road-router.mjs"; path = "../local-road-router.mjs"; sourceTree = "<group>"; };
+		46DDAFBE98800DF32F98C3C1 /* RouteEngine.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RouteEngine.swift; sourceTree = "<group>"; };
+		47BBBB5510255A88CB83E1FC /* local-road-tiles */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = "local-road-tiles"; path = "Resources/local-road-tiles"; sourceTree = "<group>"; };
+		493AA80FA180F0B33F6A050D /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS14.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		4D6C0B64AB26F1E783F6B6E0 /* ios-routing.mjs */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "ios-routing.mjs"; path = "../ios-routing.mjs"; sourceTree = "<group>"; };
+		50BEC9FB967BBA352C953285 /* SmartMapUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SmartMapUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		72219C405A78F9C4AE7FBB2B /* QMapKit.bundle */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = "wrapper.plug-in"; name = QMapKit.bundle; path = "Vendor/QMapKit.xcframework/ios-arm64/QMapKit.framework/QMapKit.bundle"; sourceTree = "<group>"; };
+		81F17AC38BF02C66930CC662 /* CurrentLocation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CurrentLocation.swift; sourceTree = "<group>"; };
+		916954247A71B6BDE6D77177 /* CustomRoute.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CustomRoute.swift; sourceTree = "<group>"; };
+		B00EC22ED2B6AEF386912526 /* LiveRouteNavigation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveRouteNavigation.swift; sourceTree = "<group>"; };
+		C1E3E3FF4110F8478EFAD14D /* cardududu-cameras.json */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.json; name = "cardududu-cameras.json"; path = "../cardududu-cameras.json"; sourceTree = "<group>"; };
+		C952D85831EB7553FC32ED5F /* TencentRouteMap.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TencentRouteMap.swift; sourceTree = "<group>"; };
+		C9FD28D3AFA3839DFA09260D /* TencentNativeMap.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = TencentNativeMap.m; sourceTree = "<group>"; };
+		D8E4803268475CDCC61E7A4F /* route-planner.mjs */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "route-planner.mjs"; path = "../route-planner.mjs"; sourceTree = "<group>"; };
+		F003620BDFA4BBEA16CF30B9 /* SmartMap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SmartMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F1BB89054DB6752CDF81CDC1 /* route-export.mjs */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "route-export.mjs"; path = "../route-export.mjs"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		5D93F3A173E0C06F8488B641 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				34328EF810465FAF9B5ED264 /* Foundation.framework in Frameworks */,
+				400891278638D0BE2D8030AE /* QMapKit.xcframework in Frameworks */,
+				BA6DD8E1D66C6BC9C0A624CF /* QMapFoundationKit.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C32792F65F6DFA8BC5529EE1 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				469EBE377B05296CE235EF3D /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		26C9DCAE824F04F87841158D /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				92AFA5CAFC082F1A13824BDF /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		558E23BD9491E26D3133254F = {
+			isa = PBXGroup;
+			children = (
+				D6B25C6297AF6BCB3D4F9168 /* Products */,
+				26C9DCAE824F04F87841158D /* Frameworks */,
+				26F9B27360BFF8AA1B0842AF /* SmartMapApp.swift */,
+				A1C0A1000000000000000002 /* Assets.xcassets */,
+				916954247A71B6BDE6D77177 /* CustomRoute.swift */,
+				08ACBF09B1BC445E016791CB /* RouteCanvas.swift */,
+				0D9D270FEDF455F76FF2AECA /* SmartMapUITests.swift */,
+				46DDAFBE98800DF32F98C3C1 /* RouteEngine.swift */,
+				9CE34D95534A519079224D8C /* Shared Routing */,
+				2A62B0725B291C51D3562B95 /* RouteDataUpdates.swift */,
+				81F17AC38BF02C66930CC662 /* CurrentLocation.swift */,
+				C952D85831EB7553FC32ED5F /* TencentRouteMap.swift */,
+				C9FD28D3AFA3839DFA09260D /* TencentNativeMap.m */,
+				2466266A13EE7F1D9D988F24 /* QMapKit.xcframework */,
+				2FB18239F3347EE116E9E825 /* QMapFoundationKit.xcframework */,
+				72219C405A78F9C4AE7FBB2B /* QMapKit.bundle */,
+				B00EC22ED2B6AEF386912526 /* LiveRouteNavigation.swift */,
+				DF64A61F30BC0DA50008D94C /* Recovered References */,
+			);
+			sourceTree = "<group>";
+		};
+		92AFA5CAFC082F1A13824BDF /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				493AA80FA180F0B33F6A050D /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		9CE34D95534A519079224D8C /* Shared Routing */ = {
+			isa = PBXGroup;
+			children = (
+				D8E4803268475CDCC61E7A4F /* route-planner.mjs */,
+				3895D41918CFBBD4FDF80CAB /* local-road-router.mjs */,
+				F1BB89054DB6752CDF81CDC1 /* route-export.mjs */,
+				4D6C0B64AB26F1E783F6B6E0 /* ios-routing.mjs */,
+				C1E3E3FF4110F8478EFAD14D /* cardududu-cameras.json */,
+				47BBBB5510255A88CB83E1FC /* local-road-tiles */,
+			);
+			name = "Shared Routing";
+			sourceTree = "<group>";
+		};
+		D6B25C6297AF6BCB3D4F9168 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				F003620BDFA4BBEA16CF30B9 /* SmartMap.app */,
+				50BEC9FB967BBA352C953285 /* SmartMapUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		DF64A61F30BC0DA50008D94C /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			name = "Recovered References";
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D25AFE544C6DFDB827E9BCB3 /* SmartMapUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C96B24B275DC30ADCD9983DE /* Build configuration list for PBXNativeTarget "SmartMapUITests" */;
+			buildPhases = (
+				0673EB15B573D91A25940F73 /* Sources */,
+				C32792F65F6DFA8BC5529EE1 /* Frameworks */,
+				0734D706024B9A30D56D47FC /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DF7EBDF70D54101B977EEB78 /* PBXTargetDependency */,
+			);
+			name = SmartMapUITests;
+			productName = SmartMapUITests;
+			productReference = 50BEC9FB967BBA352C953285 /* SmartMapUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		F5D17BFFAF7879000A496DFA /* SmartMap */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 302A62B30CAD35EF5CEBB45D /* Build configuration list for PBXNativeTarget "SmartMap" */;
+			buildPhases = (
+				03AF7DFB2332C8651E6E21C0 /* Sources */,
+				5D93F3A173E0C06F8488B641 /* Frameworks */,
+				DCF4297F420AC62AB6CAFECE /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = SmartMap;
+			productName = SmartMap;
+			productReference = F003620BDFA4BBEA16CF30B9 /* SmartMap.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E92FE4A1CBB021629E1FAB06 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastSwiftUpdateCheck = 1300;
+				LastUpgradeCheck = 2660;
+			};
+			buildConfigurationList = 884BE2E5EDA9FACA6256845B /* Build configuration list for PBXProject "SmartMap" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = zh_CN;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				zh_CN,
+				en,
+				Base,
+			);
+			mainGroup = 558E23BD9491E26D3133254F;
+			productRefGroup = D6B25C6297AF6BCB3D4F9168 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F5D17BFFAF7879000A496DFA /* SmartMap */,
+				D25AFE544C6DFDB827E9BCB3 /* SmartMapUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0734D706024B9A30D56D47FC /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DCF4297F420AC62AB6CAFECE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A1C0A1000000000000000001 /* Assets.xcassets in Resources */,
+				5C0AA7113A66CBEFD40426C3 /* route-planner.mjs in Resources */,
+				F027B9005F1FF7C8B6CE66B9 /* local-road-router.mjs in Resources */,
+				6EEBA3E45447A6A585F69FF8 /* route-export.mjs in Resources */,
+				FDF7E24A554A14E87B710CF1 /* ios-routing.mjs in Resources */,
+				4AC3A600A36E9441F3CB68F6 /* cardududu-cameras.json in Resources */,
+				5B18F553795C3135562EEAAC /* local-road-tiles in Resources */,
+				5CBD2A2C64DB0CA82A1407F6 /* QMapKit.bundle in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+
+
+/* Begin PBXSourcesBuildPhase section */
+		03AF7DFB2332C8651E6E21C0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				45958BF2AA9AF011475D61E0 /* SmartMapApp.swift in Sources */,
+				3368AD264401FDF44B23C4C6 /* CustomRoute.swift in Sources */,
+				AB04601CE1AC23E150018646 /* RouteCanvas.swift in Sources */,
+				4AD3669FEFE25B97ED691858 /* RouteEngine.swift in Sources */,
+				AB4EA3A2B04EC43A148B0CFD /* RouteDataUpdates.swift in Sources */,
+				0B4A009D85FA72C5050FFD96 /* CurrentLocation.swift in Sources */,
+				7BFA9E2AC7E56E8683A6B542 /* TencentRouteMap.swift in Sources */,
+				9B39569A65A0F972BD5FEDB2 /* TencentNativeMap.m in Sources */,
+				CD6054C7F7E6287BE584065C /* LiveRouteNavigation.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0673EB15B573D91A25940F73 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3CE1D0DF78C6B909F06DAB73 /* SmartMapUITests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		DF7EBDF70D54101B977EEB78 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = SmartMap;
+			target = F5D17BFFAF7879000A496DFA /* SmartMap */;
+			targetProxy = CB8D7761E60F91917E20E92D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		660DEF963345D073D3073EA3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.smartmap.ios.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = SmartMap;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		82F84982BD1709EDC9C3564D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		8C5127DD04FAF52FD2AD0A06 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = BFD8VN29CK;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lz",
+					"-lc++",
+					"-lsqlite3",
+					"-ObjC",
+					"$(SMARTMAP_MAP_METALFX)",
+				);
+				"SMARTMAP_MAP_METALFX[sdk=iphoneos*]" = "-framework MetalFX";
+				PRODUCT_BUNDLE_IDENTIFIER = com.smartmap.ios;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "SmartMap-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		AC19ECCF8C4E6A13669808B5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.smartmap.ios.uitests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TEST_TARGET_NAME = SmartMap;
+			};
+			name = Debug;
+		};
+		B174C124AE886CB22937179B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		C494BA9869CF87E409D2A2D2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = BFD8VN29CK;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lz",
+					"-lc++",
+					"-lsqlite3",
+					"-ObjC",
+					"$(SMARTMAP_MAP_METALFX)",
+				);
+				"SMARTMAP_MAP_METALFX[sdk=iphoneos*]" = "-framework MetalFX";
+				PRODUCT_BUNDLE_IDENTIFIER = com.smartmap.ios;
+				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = "SmartMap-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		302A62B30CAD35EF5CEBB45D /* Build configuration list for PBXNativeTarget "SmartMap" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C494BA9869CF87E409D2A2D2 /* Release */,
+				8C5127DD04FAF52FD2AD0A06 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		884BE2E5EDA9FACA6256845B /* Build configuration list for PBXProject "SmartMap" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				82F84982BD1709EDC9C3564D /* Debug */,
+				B174C124AE886CB22937179B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C96B24B275DC30ADCD9983DE /* Build configuration list for PBXNativeTarget "SmartMapUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				660DEF963345D073D3073EA3 /* Release */,
+				AC19ECCF8C4E6A13669808B5 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = E92FE4A1CBB021629E1FAB06 /* Project object */;
+}
