@@ -32,3 +32,7 @@ node --test route-planner.test.mjs local-road-router.test.mjs ios-local-planning
 OpenStreetMap 数据 © OpenStreetMap 贡献者，适用 ODbL，来源说明见 ROUTING.md 和路网 manifest。
 点位数据来源见 `cardududu-cameras.json`。腾讯 SDK 通过安装脚本单独获取。
 公开仓库的可见性不改变第三方数据和 SDK 的许可条件。
+
+## 微信小程序
+
+已添加原生微信小程序，复用当前分支的本地路网及点位规划，支持前台定位引导、普通话语音提示和按需权限申请。无需启动额外服务，微信开发者工具直接导入根目录。路线规划、点位复核和语音均在小程序内完成，完整北京路网通过微信分包按需加载。配置与权限发布要求见 [小程序说明](miniprogram/README.md)。

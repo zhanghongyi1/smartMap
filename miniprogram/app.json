@@ -1,0 +1,122 @@
+{
+  "pages": [
+    "pages/map/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "SmartMap 路线规划",
+    "navigationBarBackgroundColor": "#143c38",
+    "navigationBarTextStyle": "white"
+  },
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于您主动开启的当前位置及前台路线引导"
+    }
+  },
+  "requiredPrivateInfos": [
+    "getLocation",
+    "startLocationUpdate",
+    "onLocationChange",
+    "chooseLocation"
+  ],
+  "style": "v2",
+  "subPackages": [
+    {
+      "root": "road-data/p0",
+      "name": "roads0",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p1",
+      "name": "roads1",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p2",
+      "name": "roads2",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p3",
+      "name": "roads3",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p4",
+      "name": "roads4",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p5",
+      "name": "roads5",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p6",
+      "name": "roads6",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p7",
+      "name": "roads7",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p8",
+      "name": "roads8",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p9",
+      "name": "roads9",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p10",
+      "name": "roads10",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p11",
+      "name": "roads11",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p12",
+      "name": "roads12",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "search-data",
+      "name": "roadSearch",
+      "pages": [
+        "index"
+      ]
+    }
+  ]
+}

@@ -12,3 +12,4 @@ xcuserdata/
 *.xcuserstate
 *.ipa
 *.dSYM/
+project.private.config.json

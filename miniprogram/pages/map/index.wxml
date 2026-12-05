@@ -1,0 +1,32 @@
+<template name="placeResults">
+  <view class="place-results">
+    <button wx:for="{{suggestions}}" wx:key="id" class="place-result" data-index="{{index}}" bindtap="selectSuggestion">
+      <text class="place-name">{{item.name}}</text>
+      <text class="place-detail">{{item.kind}} · {{item.longitude}}, {{item.latitude}}</text>
+    </button>
+    <text wx:if="{{searchHint}}" class="place-detail">{{searchHint}}</text>
+  </view>
+</template>
+<view class="page">
+  <view class="title">SmartMap <text>北京本地路网</text></view>
+  <map id="routeMap" latitude="{{latitude}}" longitude="{{longitude}}" scale="13" polyline="{{polylines}}" markers="{{markers}}" />
+  <view class="panel">
+    <text class="label">起点</text>
+    <input value="{{origin}}" data-field="origin" placeholder="输入地点名、道路名或经纬度" confirm-type="search" bindinput="input" bindconfirm="searchEndpoint" bindfocus="searchEndpoint" disabled="{{busy || navigating || starting}}" />
+    <template wx:if="{{searchField === 'origin'}}" is="placeResults" data="{{suggestions, searchHint}}" />
+    <text class="label">终点</text>
+    <input value="{{destination}}" data-field="destination" placeholder="输入地点名、道路名或经纬度" confirm-type="search" bindinput="input" bindconfirm="searchEndpoint" bindfocus="searchEndpoint" disabled="{{busy || navigating || starting}}" />
+    <template wx:if="{{searchField === 'destination'}}" is="placeResults" data="{{suggestions, searchHint}}" />
+    <view class="row"><button bindtap="choosePlace" data-field="origin" disabled="{{busy || navigating || starting}}">地图选起点</button><button bindtap="choosePlace" data-field="destination" disabled="{{busy || navigating || starting}}">地图选终点</button></view>
+    <view class="row"><button bindtap="locate" disabled="{{busy || navigating || starting}}">使用当前位置</button><button type="primary" bindtap="plan" loading="{{busy}}" disabled="{{busy}}">规划路线</button></view>
+    <view class="status">{{status}}</view>
+    <view class="row">
+      <button bindtap="startSimulation" disabled="{{!hasRoute || busy || navigating || starting}}">模拟导航 {{simulationRate}}×</button>
+      <button bindtap="start" loading="{{starting}}" disabled="{{!hasRoute || busy || navigating || starting}}">真实导航</button>
+    </view>
+    <button wx:if="{{navigating || starting}}" bindtap="stopNavigation">停止导航</button>
+    <button bindtap="toggleVoice">{{voice ? '关闭声音播报' : '开启声音并试听'}}</button>
+    <text class="note">播报遵循静音开关和系统音量。模拟导航无需定位授权。真实导航仅在前台定位，离开页面即停止。路线与点位在小程序内计算，坐标不发送至规划服务器。首次使用相关区域时需加载微信路网分包。</text>
+    <view class="row"><button size="mini" bindtap="settings">权限设置</button><button size="mini" bindtap="privacy">隐私保护指引</button></view>
+  </view>
+</view>
