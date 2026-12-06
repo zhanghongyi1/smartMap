@@ -1,7 +1,7 @@
 import Foundation
 import CoreLocation
 
-/// An app-owned route. These GCJ-02 coordinates are suitable for a Tencent map overlay.
+/// An app-owned route. These GCJ-02 coordinates are suitable for map overlays.
 struct CustomRoute: Codable {
     struct Point: Codable, Hashable {
         let latitude: Double

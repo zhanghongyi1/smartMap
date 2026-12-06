@@ -32,7 +32,7 @@ enum RouteDataUpdates {
         let data: [String]
     }
 
-    private struct Camera: Encodable {
+    private struct Camera: Codable {
         let id: String
         let name: String
         let tags: String?
@@ -42,8 +42,8 @@ enum RouteDataUpdates {
         let updatedAt: String
     }
 
-    private struct CameraSnapshot: Encodable {
-        let coordinateSystem = "GCJ-02"
+    private struct CameraSnapshot: Codable {
+        var coordinateSystem = "GCJ-02"
         let cameras: [Camera]
     }
 
@@ -58,6 +58,30 @@ enum RouteDataUpdates {
     static func cachedData(_ file: String) -> Data? {
         guard let url = try? cacheURL(file) else { return nil }
         return try? Data(contentsOf: url)
+    }
+
+    static func cameraMarkers() async throws -> [NavigationMapMarker] {
+        try await Task.detached(priority: .utility) { () throws -> [NavigationMapMarker] in
+            let decoder = JSONDecoder()
+            let cached = cachedData(camerasFile).flatMap { try? decoder.decode(CameraSnapshot.self, from: $0) }
+            let snapshot: CameraSnapshot
+            if let cached, cached.coordinateSystem == "GCJ-02", !cached.cameras.isEmpty {
+                snapshot = cached
+            } else {
+                guard let url = Bundle.main.resourceURL?.appendingPathComponent(camerasFile) else {
+                    throw Failure(message: "无法读取避让点位。")
+                }
+                snapshot = try decoder.decode(CameraSnapshot.self, from: Data(contentsOf: url))
+            }
+            var seen = Set<CustomRoute.Point>()
+            return snapshot.cameras.compactMap { camera in
+                let point = CustomRoute.Point(latitude: camera.latitude, longitude: camera.longitude)
+                guard (39...42).contains(point.latitude), (115...118).contains(point.longitude),
+                      seen.insert(point).inserted else { return nil }
+                return NavigationMapMarker(point: point, title: camera.name.isEmpty ? "避让点位" : camera.name,
+                                           symbol: "camera.fill")
+            }
+        }.value
     }
 
     static func refreshCameras() async throws -> Int {
@@ -186,46 +210,6 @@ enum RouteDataUpdates {
     }
 }
 
-@MainActor
-final class RestrictionPointStore: ObservableObject {
-    static let shared = RestrictionPointStore()
-    @Published private(set) var points: [RouteResult.ReviewPoint] = []
-    private var loaded = false
-
-    func load(force: Bool = false) {
-        guard force || !loaded else { return }
-        struct Snapshot: Decodable {
-            struct Camera: Decodable {
-                let latitude: Double
-                let longitude: Double
-                let name: String?
-                let sourceCategory: String?
-                let updatedAt: String?
-            }
-            let coordinateSystem: String
-            let cameras: [Camera]
-        }
-        let bundled = Bundle.main.url(forResource: "cardududu-cameras", withExtension: "json")
-            .flatMap { try? Data(contentsOf: $0) }
-        for data in [RouteDataUpdates.cachedData(RouteDataUpdates.camerasFile), bundled].compactMap({ $0 }) {
-            guard let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data),
-                  snapshot.coordinateSystem == "GCJ-02", !snapshot.cameras.isEmpty,
-                  snapshot.cameras.allSatisfy({ (-90...90).contains($0.latitude) && (-180...180).contains($0.longitude) }) else { continue }
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-            formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-            points = snapshot.cameras.map {
-                .init(latitude: $0.latitude, longitude: $0.longitude, name: $0.name, matched: false,
-                      sourceCategory: $0.sourceCategory, updatedAt: $0.updatedAt.flatMap { formatter.date(from: $0) })
-            }
-            loaded = true
-            return
-        }
-    }
-}
-
-// Display and monitoring only; never participates in route selection.
 struct RoadFenceGeometry {
     let areas: [[CustomRoute.Point]]
     let edges: [[CustomRoute.Point]]

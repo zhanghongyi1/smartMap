@@ -43,6 +43,12 @@ test('avoidance preview never calls Tencent driving as an automatic fallback', a
   await assert.rejects(planForIOS({ origin: '115.8,40.0013', destination: '116.066,40.0013' }, 'test-key'), /本地路网未覆盖/);
 });
 
+test('planning stops if the local avoidance data is malformed', async () => {
+  globalThis.__smartMapAsset = () => '{"cameras":null}';
+  await assert.rejects(planForIOS({ origin: '116.01,40', destination: '116.02,40' }, ''),
+    /无法进行避让复核/);
+});
+
 test('bundled fallback does not mix in a partial downloaded shortcut', async () => {
   const { toGcj02, routeOnLocalRoads } = await import('./local-road-router.mjs');
   const n = (id, lon, lat) => ({ type: 'node', id, lon, lat });

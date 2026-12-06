@@ -14,7 +14,7 @@ final class SmartMapUITests: XCTestCase {
         let name = origin.value as? String ?? ""
         XCTAssertNil(name.range(of: #"^\s*[+-]?\d+(?:\.\d+)?\s*[,，]"#, options: .regularExpression))
         app.buttons["交换起终点"].tap()
-        let destination = app.textFields["destination"]
+        let destination = app.buttons["destination"]
         let swappedName = destination.value as? String ?? ""
         XCTAssertFalse(swappedName.isEmpty)
         XCTAssertNil(swappedName.range(of: #"^\s*[+-]?\d+(?:\.\d+)?\s*[,，]"#, options: .regularExpression))
@@ -44,17 +44,23 @@ final class SmartMapUITests: XCTestCase {
     func testSelectsPlaceFromTencentSuggestions() {
         let app = XCUIApplication()
         app.launch()
-        let destination = app.textFields["destination"]
+        let destination = app.buttons["destination"]
+        let existingAddress = destination.value as? String ?? ""
         destination.tap()
-        let count = (destination.value as? String)?.count ?? 0
-        destination.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count) + "Shenzhen")
-        let selection = app.buttons.matching(identifier: "tencentPlaceSuggestion").firstMatch
+        let input = app.textFields["destinationSearchInput"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        if !existingAddress.isEmpty {
+            XCTAssertEqual(input.value as? String, existingAddress)
+            input.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existingAddress.count))
+        }
+        input.typeText("北京南站")
+        let selection = app.buttons.matching(identifier: "destinationSearchResult").firstMatch
         XCTAssertTrue(selection.waitForExistence(timeout: 15))
         let title = selection.label.components(separatedBy: ",").first ?? selection.label
         selection.tap()
         XCTAssertFalse(selection.exists)
         XCTAssertTrue(app.buttons["planRoute"].isEnabled)
-        XCTAssertTrue(title.contains(destination.value as? String ?? "Shenzhen"))
+        XCTAssertTrue(title.contains(destination.value as? String ?? "北京南站"))
     }
 
     func testPlansAndReplaysExistingLocalRoute() {
@@ -69,15 +75,19 @@ final class SmartMapUITests: XCTestCase {
 
         app.buttons["planRoute"].tap()
         XCTAssertTrue(app.navigationBars["路线预览"].waitForExistence(timeout: 45))
-        XCTAssertTrue(app.otherElements["maneuverCard"].exists)
-        XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].exists)
+        XCTAssertFalse(app.otherElements["maneuverCard"].exists)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label ENDSWITH %@", " 公里")).firstMatch.exists)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH %@", "约 ")).firstMatch.exists)
         XCTAssertTrue(app.staticTexts["北京市联想全球总部 → 北京市龙跃苑四区"].exists)
         XCTAssertTrue(app.staticTexts["已通过避让复核"].exists)
+        app.buttons["路线详情"].tap()
+        XCTAssertTrue(app.navigationBars["路线详情"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.otherElements["maneuverCard"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["navigationInstruction"].exists)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "条可驶出道路")).firstMatch.exists)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "有信号灯")).firstMatch.exists)
 
+        app.buttons["完成"].tap()
         let simulate = app.buttons["模拟开车"]
         if !simulate.isHittable { app.swipeUp() }
         simulate.tap()
@@ -98,7 +108,9 @@ final class SmartMapUITests: XCTestCase {
         let overview = app.buttons["全程概览"]
         overview.tap()
         XCTAssertFalse(overview.exists)
-        app.buttons["车头朝上"].tap()
+        let resume = app.buttons["resumeNavigationCamera"]
+        XCTAssertEqual(resume.label, "继续导航")
+        resume.tap()
         XCTAssertTrue(overview.exists)
         app.buttons["退出导航"].tap()
         XCTAssertTrue(app.navigationBars["路线预览"].exists)

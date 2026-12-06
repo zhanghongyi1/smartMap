@@ -4,14 +4,19 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface TencentNativeMap : UIView
+@property (nonatomic, copy, nullable) void (^onPick)(CLLocationCoordinate2D coordinate);
+@property (nonatomic, copy, nullable) void (^onCameraGesture)(void);
 @property (nonatomic, copy, nullable) void (^onReady)(void);
-@property (nonatomic, copy, nullable) void (^onFailure)(void);
+@property (nonatomic, copy, nullable) void (^onFailure)(NSString *message);
 + (void)revokeConsent;
 - (void)configure:(NSString *)key;
-- (void)displayRoute:(NSArray<NSDictionary *> *)path reviewPoints:(NSArray<NSDictionary *> *)points;
+- (void)displayRoute:(NSArray<NSDictionary *> *)path trafficColors:(NSArray<UIColor *> *)trafficColors fitRoute:(BOOL)shouldFit;
+- (void)displayCameraMarkers:(NSArray<NSDictionary *> *)markers;
+- (void)displayGuidanceMarkers:(NSArray<NSDictionary *> *)markers;
 - (void)displayFence:(NSArray<NSArray<NSDictionary *> *> *)edges;
 - (void)setDrivingView:(BOOL)enabled;
 - (void)setTrafficVisible:(BOOL)visible;
+- (void)setDarkMap:(BOOL)enabled;
 - (void)moveMarker:(CLLocationCoordinate2D)coordinate heading:(double)heading follow:(BOOL)follow;
 - (void)hideMarker;
 - (void)resumeFollowing;

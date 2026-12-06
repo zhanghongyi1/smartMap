@@ -1,131 +1,37 @@
 import SwiftUI
 
-struct TencentPlaceSuggestion: Decodable, Identifiable {
-    private struct Location: Decodable {
-        let lat: Double
-        let lng: Double
-    }
-
-    private struct Response: Decodable {
-        let status: Int
-        let data: [TencentPlaceSuggestion]?
-    }
-
-    let id: String
-    let title: String
-    let address: String?
-    private let location: Location?
-
-    var point: CustomRoute.Point? {
-        guard let location, (-90...90).contains(location.lat), (-180...180).contains(location.lng) else { return nil }
-        return .init(latitude: location.lat, longitude: location.lng)
-    }
-
-    static func search(_ keyword: String, key: String) async throws -> [Self] {
-        var endpoint = URLComponents(string: "https://apis.map.qq.com/ws/place/v1/suggestion")!
-        endpoint.queryItems = [URLQueryItem(name: "keyword", value: keyword), .init(name: "key", value: key),
-                               .init(name: "page_index", value: "1"), .init(name: "page_size", value: "8")]
-        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: endpoint.url!, timeoutInterval: 6))
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        let value = try JSONDecoder().decode(Response.self, from: data)
-        guard value.status == 0 else { throw URLError(.badServerResponse) }
-        var ids = Set<String>()
-        return (value.data ?? []).filter { $0.point != nil && !$0.title.isEmpty && ids.insert($0.id).inserted }
-    }
-}
-
-struct TencentRoadLabels {
-    let intersection: String?
-    let street: String?
-    let address: String?
-
-    private struct Response: Decodable {
-        struct Result: Decodable {
-            struct FormattedAddresses: Decodable {
-                let recommend: String?
-            }
-
-            struct Reference: Decodable {
-                struct Place: Decodable {
-                    let title: String?
-                    let distance: Double?
-
-                    enum CodingKeys: String, CodingKey {
-                        case title
-                        case distance = "_distance"
-                    }
-                }
-
-                let crossroad: Place?
-                let street: Place?
-            }
-
-            let addressReference: Reference?
-            let address: String?
-            let formattedAddresses: FormattedAddresses?
-
-            enum CodingKeys: String, CodingKey {
-                case addressReference = "address_reference"
-                case address
-                case formattedAddresses = "formatted_addresses"
-            }
-        }
-
-        let status: Int
-        let result: Result?
-    }
-
-    static func near(_ point: CustomRoute.Point, key: String) async throws -> TencentRoadLabels {
-        guard !key.isEmpty else { throw URLError(.badURL) }
-        var endpoint = URLComponents(string: "https://apis.map.qq.com/ws/geocoder/v1/")!
-        let location = String(format: "%.6f,%.6f", locale: Locale(identifier: "en_US_POSIX"),
-                              point.latitude, point.longitude)
-        endpoint.queryItems = [.init(name: "location", value: location), .init(name: "get_poi", value: "0"),
-                               .init(name: "key", value: key)]
-        let (data, response) = try await URLSession.shared.data(for: URLRequest(url: endpoint.url!, timeoutInterval: 5))
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        let value = try JSONDecoder().decode(Response.self, from: data)
-        guard value.status == 0 else { throw URLError(.badServerResponse) }
-        let reference = value.result?.addressReference
-
-        func title(of place: Response.Result.Reference.Place?, within meters: Double) -> String? {
-            guard let distance = place?.distance, (0...meters).contains(distance),
-                  let name = place?.title?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
-            return name
-        }
-
-        let address = [value.result?.address, value.result?.formattedAddresses?.recommend]
-            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty }
-        return TencentRoadLabels(intersection: title(of: reference?.crossroad, within: 30),
-                                 street: title(of: reference?.street, within: 20), address: address)
-    }
-}
-
 @MainActor
 final class TencentMapSession: ObservableObject {
-    enum Status { case loading, ready, failed }
+    enum Status: Equatable { case loading, delayed, ready, failed(String) }
 
     @Published private(set) var status: Status = .loading
     @Published private(set) var generation = 0
+    @Published private(set) var canMount = false
     private var map: TencentNativeMap?
     private var nativeKey: String?
+    fileprivate var fence: [[CustomRoute.Point]]?
+    fileprivate var path: [CustomRoute.Point]?
+    fileprivate var routeGeometry: [CustomRoute.Point]?
+    fileprivate var trafficLevels: [RouteTraffic.Level?]?
+    fileprivate var guidanceMarkers: [NavigationMapMarker]?
+    fileprivate var cameraMarkers: [NavigationMapMarker]?
 
     func acquire(key: String) -> TencentNativeMap {
         if let map, nativeKey == key { return map }
+        clearRenderedOverlays()
         let map = TencentNativeMap()
         self.map = map
         nativeKey = key
         map.onReady = { [weak self, weak map] in
             DispatchQueue.main.async {
-                guard let self, let map, self.map === map else { return }
+                guard let self, let map, self.map === map, self.canRender else { return }
                 self.status = .ready
             }
         }
-        map.onFailure = { [weak self, weak map] in
+        map.onFailure = { [weak self, weak map] message in
             DispatchQueue.main.async {
-                guard let self, let map, self.map === map, self.status == .loading else { return }
-                self.status = .failed
+                guard let self, let map, self.map === map else { return }
+                self.status = .failed(message)
             }
         }
         map.configure(key)
@@ -135,18 +41,41 @@ final class TencentMapSession: ObservableObject {
     func reset() {
         map = nil
         nativeKey = nil
+        clearRenderedOverlays()
         status = .loading
         generation += 1
     }
 
+    func enableMounting() {
+        canMount = true
+    }
+
+    fileprivate func owns(_ map: TencentNativeMap) -> Bool {
+        self.map === map
+    }
+
+    private func clearRenderedOverlays() {
+        fence = nil
+        path = nil
+        routeGeometry = nil
+        trafficLevels = nil
+        guidanceMarkers = nil
+        cameraMarkers = nil
+    }
+
     func expire(generation: Int) {
-        if self.generation == generation, status == .loading { status = .failed }
+        if self.generation == generation, status == .loading { status = .delayed }
+    }
+
+    var canRender: Bool {
+        if case .failed = status { return false }
+        return true
     }
 }
 
 struct TencentRoutePreview: View {
+    @Environment(\.colorScheme) private var colorScheme
     let route: CustomRoute?
-    let points: [RouteResult.ReviewPoint]
     let pose: RoutePose?
     let key: String
     let nativeKey: String
@@ -156,23 +85,13 @@ struct TencentRoutePreview: View {
     var showsTraffic = false
     var recenterToken = 0
     var extendsUnderSafeArea = false
+    var guidanceMarkers: [NavigationMapMarker] = []
+    var cameraMarkers: [NavigationMapMarker] = []
+    var traffic: RouteTraffic?
+    var onPick: ((CustomRoute.Point) -> Void)?
+    var onCameraGesture: (() -> Void)?
 
     @ObservedObject private var roadFence = RoadFenceStore.shared
-    @ObservedObject private var restrictionPoints = RestrictionPointStore.shared
-
-    private var displayedPoints: [RouteResult.ReviewPoint] {
-        if points.isEmpty { return restrictionPoints.points }
-        var reviewed = Dictionary(points.map { (CustomRoute.Point(latitude: $0.latitude, longitude: $0.longitude), $0) }, uniquingKeysWith: { first, _ in first })
-        let all = restrictionPoints.points.map { point in
-            let key = CustomRoute.Point(latitude: point.latitude, longitude: point.longitude)
-            guard var review = reviewed.removeValue(forKey: key) else { return point }
-            review.sourceCategory = point.sourceCategory
-            review.updatedAt = point.updatedAt
-            return review
-        }
-        return all + Array(reviewed.values)
-    }
-
     @AppStorage("smartmap.tencentMapConsent") private var consent = false
     @State private var askingConsent = false
     @State private var rasterAttempt = 0
@@ -194,62 +113,59 @@ struct TencentRoutePreview: View {
         GeometryReader { geometry in
             let request = RasterRequest(attempt: rasterAttempt, focus: rasterFocus, headingUp: headingUp, nativeReady: nativeReady)
             ZStack(alignment: .topTrailing) {
-                if consent && session.status != .failed {
-                    TencentMapSurface(route: route, points: displayedPoints, pose: pose, key: nativeKey, session: session,
-                                      followsLocation: followsLocation, headingUp: headingUp, showsTraffic: showsTraffic,
-                                      recenterToken: recenterToken, fence: roadFence.geometry?.edges ?? [])
+                let fence = roadFence.geometry?.edges ?? []
+                if !nativeReady {
+                    RouteCanvas(route: route, pose: pose, basemap: raster, headingUp: headingUp, fence: fence,
+                                extendsUnderSafeArea: extendsUnderSafeArea, guidanceMarkers: guidanceMarkers, cameraMarkers: cameraMarkers, traffic: traffic)
+                        .allowsHitTesting(false)
+                        .zIndex(raster == nil ? 0 : 1)
+                }
+                if consent && session.canMount && session.canRender {
+                    TencentMapSurface(route: route, pose: pose, key: nativeKey, session: session,
+                                    followsLocation: followsLocation, headingUp: headingUp, showsTraffic: showsTraffic,
+                                    recenterToken: recenterToken, fence: fence, guidanceMarkers: guidanceMarkers,
+                                    cameraMarkers: cameraMarkers, traffic: traffic, ready: nativeReady, onPick: onPick, onCameraGesture: onCameraGesture)
+                        .overlay {
+                            if colorScheme == .dark {
+                                NavigationPalette.nightMapTint.opacity(0.22)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         .ignoresSafeArea(.container, edges: extendsUnderSafeArea ? .all : [])
                         .id(session.generation)
                         .accessibilityIdentifier("tencentRouteMap")
                         .accessibilityHidden(!nativeReady)
+                        .allowsHitTesting(nativeReady)
                 }
                 if !nativeReady {
-                    RouteCanvas(route: route, points: displayedPoints, pose: pose, basemap: raster, headingUp: headingUp, fence: roadFence.geometry?.edges ?? [], extendsUnderSafeArea: extendsUnderSafeArea)
-                    if !consent {
-                        VStack(alignment: .trailing, spacing: 6) {
-                            Button("启用交互地图") { askingConsent = true }
-                                .buttonStyle(.borderedProminent)
-                            if rasterFailed {
-                                Button("重试底图") { rasterFailed = false; rasterAttempt += 1 }
-                                    .buttonStyle(.bordered)
-                                    .background(.regularMaterial, in: Capsule())
+                    Group {
+                        if !consent {
+                            VStack(alignment: .trailing) {
+                                Button("启用交互地图") { askingConsent = true }
+                                if rasterLoading != nil || (raster == nil && !rasterFailed) {
+                                    ProgressView("正在加载地图底图…").font(.footnote)
+                                } else if rasterFailed {
+                                    Button("底图加载失败，重试", action: retryRaster)
+                                }
                             }
+                        } else if case let .failed(message) = session.status {
+                            mapRetry(message)
+                        } else if session.status == .delayed {
+                            mapRetry("腾讯底图响应较慢，仍在加载。")
+                        } else {
+                            ProgressView("正在加载腾讯地图…")
+                                .allowsHitTesting(false)
                         }
-                        .padding(12)
-                        .padding(.top, extendsUnderSafeArea ? 72 : 0)
-                    } else if session.status == .failed {
-                        Button(raster == nil && rasterFailed ? "重试地图" : "重试交互地图") {
-                            session.reset()
-                            rasterFailed = false
-                            rasterAttempt += 1
-                        }
-                        .buttonStyle(.bordered)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding(12)
-                        .padding(.top, extendsUnderSafeArea ? 72 : 0)
                     }
-                    if raster == nil && !rasterFailed {
-                        ProgressView("正在加载底图…")
-                            .font(.caption)
-                            .padding(8)
-                            .background(.regularMaterial, in: Capsule())
-                            .padding(10)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                            .allowsHitTesting(false)
-                    }
+                    .buttonStyle(.borderedProminent)
+                    .padding(12)
+                    .padding(.top, extendsUnderSafeArea ? 72 : 0)
+                    .zIndex(2)
                 }
             }
-            .overlay(alignment: .top) {
-                if roadFence.outside {
-                    Label("已驶出本地路网覆盖范围，无法继续本地避让规划", systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline.bold()).foregroundStyle(.white).padding(12)
-                        .background(.red, in: RoundedRectangle(cornerRadius: 12)).padding(10)
-                        .accessibilityIdentifier("roadFenceExitWarning")
-                }
-            }
-            .task { restrictionPoints.load(); roadFence.load() }
             .task(id: request) {
-                guard !request.nativeReady else { return }
+                guard !request.nativeReady else { raster = nil; return }
                 rasterLoading = request
                 defer { if rasterLoading == request { rasterLoading = nil } }
                 do {
@@ -262,12 +178,6 @@ struct TencentRoutePreview: View {
                 } catch {
                     if !Task.isCancelled { rasterFailed = true }
                 }
-            }
-            .task(id: consent ? session.generation : -1) {
-                guard consent, session.status == .loading else { return }
-                let generation = session.generation
-                try? await Task.sleep(for: .seconds(12))
-                if !Task.isCancelled { session.expire(generation: generation) }
             }
             .onChange(of: pose?.point, initial: true) { _, point in
                 guard !nativeReady, rasterLoading == nil, followsLocation, let point else { return }
@@ -291,16 +201,30 @@ struct TencentRoutePreview: View {
                 rasterFocus = point
             }
         }
+        .overlay(alignment: .top) {
+            if roadFence.outside {
+                Label("已驶出本地路网覆盖范围，无法继续本地避让规划", systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline.bold()).foregroundStyle(.white).padding(12)
+                    .background(.red, in: RoundedRectangle(cornerRadius: 12)).padding(10)
+                    .accessibilityIdentifier("roadFenceExitWarning")
+            }
+        }
+        .task {
+            if !session.canMount {
+                do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+                session.enableMounting()
+            }
+        }
+        .task { roadFence.load() }
+        .task(id: consent && session.canMount ? session.generation : -1) {
+            guard consent, session.canMount, session.status == .loading else { return }
+            let generation = session.generation
+            try? await Task.sleep(for: .seconds(12))
+            if !Task.isCancelled { session.expire(generation: generation) }
+        }
         .background(Color(uiColor: .secondarySystemBackground))
-        .onChange(of: consent) { _, _ in
-            session.reset()
-            rasterFailed = false
-            rasterAttempt += 1
-        }
-        .onChange(of: nativeKey) { _, _ in
-            session.reset()
-            rasterAttempt += 1
-        }
+        .onChange(of: consent) { _, _ in session.reset() }
+        .onChange(of: nativeKey) { _, _ in session.reset() }
         .onChange(of: recenterToken) { _, _ in
             if followsLocation && !nativeReady { rasterFocus = pose?.point }
         }
@@ -323,6 +247,20 @@ struct TencentRoutePreview: View {
             Text("腾讯地图 SDK 将处理设备和网络信息，以加载地图。可在 SmartMap 设置中关闭。")
         }
     }
+
+    private func retryRaster() {
+        rasterFailed = false
+        rasterAttempt += 1
+    }
+
+    private func mapRetry(_ message: String) -> some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            Text(message).font(.caption)
+            Button("重试交互地图") { retryRaster(); session.reset() }
+        }
+        .padding(8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+    }
 }
 
 struct TencentRasterBasemap {
@@ -342,7 +280,7 @@ struct TencentRasterBasemap {
             throw URLError(.badURL)
         }
         let width = 512
-        let height = headingUp ? width : min(1200, max(50, Int((Double(width) * size.height / size.width).rounded())))
+        let height = headingUp ? width : min(1024, max(50, Int((Double(width) * size.height / size.width).rounded())))
         let center = CGPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2)
         let available = min(Double(width - 140) / max(1e-9, maxX - minX),
                             Double(max(1, height - 140)) / max(1e-9, maxY - minY))
@@ -382,8 +320,8 @@ struct TencentRasterBasemap {
 }
 
 private struct TencentMapSurface: UIViewRepresentable {
+    @Environment(\.colorScheme) private var colorScheme
     let route: CustomRoute?
-    let points: [RouteResult.ReviewPoint]
     let pose: RoutePose?
     let key: String
     let session: TencentMapSession
@@ -392,11 +330,15 @@ private struct TencentMapSurface: UIViewRepresentable {
     let showsTraffic: Bool
     let recenterToken: Int
     var fence: [[CustomRoute.Point]] = []
+    var guidanceMarkers: [NavigationMapMarker] = []
+    var cameraMarkers: [NavigationMapMarker] = []
+    var traffic: RouteTraffic?
+    let ready: Bool
+    var onPick: ((CustomRoute.Point) -> Void)?
+    var onCameraGesture: (() -> Void)?
+
     final class Coordinator {
         var recenterToken: Int?
-        var fence: [[CustomRoute.Point]]?
-        var path: [CustomRoute.Point]?
-        var points: [RouteResult.ReviewPoint]?
         weak var map: TencentNativeMap?
     }
 
@@ -405,6 +347,7 @@ private struct TencentMapSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> UIView {
         let container = UIView()
         let map = session.acquire(key: key)
+        map.setDark(colorScheme == .dark)
         map.frame = container.bounds
         map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         container.addSubview(map)
@@ -414,19 +357,47 @@ private struct TencentMapSurface: UIViewRepresentable {
 
     func updateUIView(_ container: UIView, context: Context) {
         let coordinator = context.coordinator
-        guard let map = coordinator.map, map.superview === container else { return }
+        guard let map = coordinator.map, map.superview === container, session.owns(map) else { return }
+        map.setDark(colorScheme == .dark)
+        guard ready else { return }
+        map.onPick = onPick.map { pick in
+            { coordinate in pick(.init(latitude: coordinate.latitude, longitude: coordinate.longitude)) }
+        }
+        map.onCameraGesture = onCameraGesture
         map.setDrivingView(headingUp)
         map.setTrafficVisible(showsTraffic)
-        if coordinator.fence != fence {
-            coordinator.fence = fence
+        if session.fence != fence {
+            session.fence = fence
             map.displayFence(fence.map { $0.map(Self.coordinate) })
         }
-        let path = route?.coordinates ?? []
-        if coordinator.path != path || coordinator.points != points {
-            coordinator.path = path
-            coordinator.points = points
-            map.displayRoute(path.map(Self.coordinate), reviewPoints: points.map {
-                ["latitude": $0.latitude, "longitude": $0.longitude, "matched": $0.matched, "name": $0.name ?? "点位", "markerKind": $0.markerKind, "reviewReason": $0.reviewReason ?? ""]
+        let geometry = route?.coordinates ?? []
+        let path = traffic?.path ?? geometry
+        let levels = traffic?.levels
+        let shouldFit = session.routeGeometry != geometry
+        if shouldFit || session.path != path || session.trafficLevels != levels {
+            session.routeGeometry = geometry
+            session.path = path
+            session.trafficLevels = levels
+            map.displayRoute(path.map(Self.coordinate), trafficColors: levels?.map {
+                ($0?.color ?? UIColor.systemBlue).withAlphaComponent(0.65)
+            } ?? [], fitRoute: shouldFit)
+        }
+        if session.cameraMarkers != cameraMarkers {
+            session.cameraMarkers = cameraMarkers
+            map.displayCameraMarkers(cameraMarkers.map { marker in
+                var data: [String: Any] = Self.coordinate(marker.point)
+                data["title"] = marker.title
+                data["symbol"] = marker.symbol
+                return data
+            })
+        }
+        if session.guidanceMarkers != guidanceMarkers {
+            session.guidanceMarkers = guidanceMarkers
+            map.displayGuidanceMarkers(guidanceMarkers.map { marker in
+                var data: [String: Any] = Self.coordinate(marker.point)
+                data["title"] = marker.title
+                data["symbol"] = marker.symbol
+                return data
             })
         }
         guard let pose else { map.hideMarker(); return }
@@ -438,7 +409,11 @@ private struct TencentMapSurface: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ container: UIView, coordinator: Coordinator) {
-        if let map = coordinator.map, map.superview === container { map.removeFromSuperview() }
+        if let map = coordinator.map, map.superview === container {
+            map.onPick = nil
+            map.onCameraGesture = nil
+            map.removeFromSuperview()
+        }
     }
 
     private static func coordinate(_ point: CustomRoute.Point) -> [String: Double] {

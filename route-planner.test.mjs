@@ -25,6 +25,60 @@ test('infers right turns and U-turns from travel direction', () => {
   assert.deepEqual(createRouteReplay([start, north]).turns, []);
 });
 
+test('detects a rounded right turn before a later left and leaves gentle bends quiet', () => {
+  const point = (east, north) => ({
+    latitude: 40 + north / 111195,
+    longitude: 116 + east / (111195 * Math.cos(40 * Math.PI / 180)),
+  });
+  const radius = 55;
+  const arc = steps => Array.from({ length: steps + 1 }, (_, index) => {
+    const angle = index * Math.PI / 18;
+    return point(radius * (1 - Math.cos(angle)), radius * Math.sin(angle));
+  });
+  const rounded = createRouteReplay([point(0, -120), ...arc(9), point(300, radius), point(300, 180)]);
+  assert.deepEqual(rounded.turns.map(turn => turn.direction), ['右转', '左转']);
+  assert.equal(rounded.turnAt(100).direction, '右转');
+  assert.ok(rounded.turns[0].distance > 120 && rounded.turns[0].distance < 120 + radius * Math.PI / 2);
+  const gentle = createRouteReplay([point(0, -120), ...arc(3), point(82, 158)]);
+  assert.deepEqual(gentle.turns, []);
+});
+
+test('combines small heading changes into one wide right turn before the next left', () => {
+  const point = (east, north) => ({
+    latitude: 40 + north / 111195,
+    longitude: 116 + east / (111195 * Math.cos(40 * Math.PI / 180)),
+  });
+  const radius = 105;
+  const curve = (steps, sign) => Array.from({ length: steps + 1 }, (_, index) => {
+    const angle = index * Math.PI / 30;
+    return point(sign * radius * (1 - Math.cos(angle)), radius * Math.sin(angle));
+  });
+  const approach = point(0, -100);
+  const replay = createRouteReplay([approach, ...curve(15, 1), point(320, radius), point(320, 250)]);
+  assert.deepEqual(replay.turns.map(turn => turn.direction), ['右转', '左转']);
+  assert.equal(replay.turnAt(95).direction, '右转');
+  assert.ok(replay.turns[0].distance < 180, 'the turn is announced near the bend entrance');
+  const reverse = createRouteReplay([point(265, radius), ...curve(15, 1).reverse(), approach]);
+  assert.deepEqual(reverse.turns.map(turn => turn.direction), ['左转']);
+});
+
+test('announces confirmed main and service-road switches without duplicate turn cues', () => {
+  const start = { latitude: 40, longitude: 116 };
+  const corner = { latitude: 40.001, longitude: 116 };
+  const connectorEnd = { latitude: 40.001, longitude: 116.0002 };
+  const sideEnd = { latitude: 40.001, longitude: 116.001 };
+  const end = { latitude: 40.001, longitude: 116.003 };
+  const points = [start, corner, connectorEnd, sideEnd, end];
+  const replay = createRouteReplay(points, ['', '同成街主路', '', '同成街辅路', '同成街主路'],
+    undefined, ['unknown', 'main', 'unknown', 'side', 'main']);
+  assert.deepEqual(replay.turns.map(({ direction, roadTransition }) => [direction, roadTransition]),
+    [['右转', '辅路'], ['驶入主路', '主路']]);
+  assert.equal(replay.turns[0].roadName, '同成街辅路');
+  const uncertain = createRouteReplay([start, corner, end, { latitude: 40.001, longitude: 116.004 }], [], undefined,
+    ['unknown', 'main', 'unknown', 'side']);
+  assert.ok(uncertain.turns.every(turn => turn.roadTransition === undefined));
+});
+
 test('the next reminder points to the first upcoming bend and advances at the corner', () => {
   const start = { latitude: 40, longitude: 116 };
   const firstCorner = { latitude: 40, longitude: 116.002 };

@@ -242,7 +242,7 @@ function routeLength(coordinates) {
     total + distanceToSegment(point, coordinates[index], coordinates[index]), 0);
 }
 
-export function createRouteReplay(coordinates, roadNames = [], maneuvers) {
+export function createRouteReplay(coordinates, roadNames = [], maneuvers, roadClasses = []) {
   const stops = [], distances = [];
   let road;
   let length = 0;
@@ -306,33 +306,119 @@ export function createRouteReplay(coordinates, roadNames = [], maneuvers) {
     return segmentBearing(before, after) ?? poseAt(distance).bearing;
   }
 
-  const turns = [];
-  for (let i = 1; i < stops.length - 1; i++) {
-    const { point, distance, road } = stops[i];
-    // Sample on either side so short, noisy edges do not determine the cue.
-    const window = Math.min(22, distance, length - distance);
-    if (window < 6) continue;
+  function headingChangeAt({ point, distance }, window) {
     const incoming = segmentBearing(pointAt(distance - window), point);
     const outgoing = segmentBearing(point, pointAt(distance + window));
-    if (incoming === null || outgoing === null) continue;
-    const change = (outgoing - incoming + 540) % 360 - 180;
+    if (incoming === null || outgoing === null) return 0;
+    return (outgoing - incoming + 540) % 360 - 180;
+  }
+
+  function appendTurn(turns, index, change, repeatSpacing) {
+    const { point, distance, road } = stops[index];
     const magnitude = Math.abs(change);
-    if (magnitude < 42) continue;
     const direction = magnitude >= 150 ? '掉头' : change < 0 ? '左转' : '右转';
     const previous = turns.at(-1);
-    if (previous && distance - previous.distance < (direction === previous.direction ? 32 : 14)) {
-      if (magnitude <= previous.magnitude) continue;
+    if (previous && distance - previous.distance < (direction === previous.direction ? repeatSpacing : 14)) {
+      if (magnitude <= previous.magnitude) return;
       turns.pop();
     }
-    const nextRoad = stops[i + 1].road;
+    const nextRoad = stops[index + 1].road;
     const roadName = nextRoad === road ? '' : nextRoad.name;
     turns.push({ distance, direction, roadName, point, magnitude });
+  }
+
+  const turns = [];
+  if (!Array.isArray(maneuvers)) {
+    for (let i = 1; i < stops.length - 1; i++) {
+      const stop = stops[i];
+      // Ignore short, noisy edges when measuring the change in direction.
+      const window = Math.min(22, stop.distance, length - stop.distance);
+      if (window < 6) continue;
+      const change = headingChangeAt(stop, window);
+      if (Math.abs(change) >= 42) appendTurn(turns, i, change, 32);
+    }
+
+    // A channelized turn can distribute a large direction change across many
+    // short segments. Use a longer sample only where no close turn was found.
+    const curvedTurns = [];
+    let nextSharpTurn = 0;
+    for (let i = 1; i < stops.length - 1; i++) {
+      const stop = stops[i];
+      const window = Math.min(65, stop.distance, length - stop.distance);
+      if (window < 35) continue;
+      while (turns[nextSharpTurn]?.distance < stop.distance - 50) nextSharpTurn++;
+      if (turns[nextSharpTurn]?.distance <= stop.distance + 50) continue;
+      const change = headingChangeAt(stop, window);
+      if (Math.abs(change) >= 58) appendTurn(curvedTurns, i, change, 65);
+    }
+    turns.push(...curvedTurns);
+    turns.sort((a, b) => a.distance - b.distance);
+
+    // A wide channelized corner can exceed the heading windows above. Group
+    // consecutive small changes in the same direction and locate the cue in
+    // the first part of the bend, before the vehicle is already turning out.
+    const segmentBearings = stops.slice(1).map((stop, index) => segmentBearing(stops[index].point, stop.point));
+    let bend = [];
+    const wideTurns = [];
+    function finishBend() {
+      if (bend.length >= 3) {
+        const first = stops[bend[0].index].distance;
+        const last = stops[bend.at(-1).index].distance;
+        const change = bend.reduce((total, corner) => total + corner.change, 0);
+        if (Math.abs(change) >= 60 && !turns.some(turn => turn.distance >= first - 12 && turn.distance <= last + 12)) {
+          let accumulated = 0;
+          const cue = bend.find(corner => {
+            accumulated += corner.change;
+            return Math.abs(accumulated) >= Math.abs(change) / 3;
+          });
+          appendTurn(wideTurns, cue.index, change, 32);
+        }
+      }
+      bend = [];
+    }
+    for (let i = 1; i < stops.length - 1; i++) {
+      const incoming = segmentBearings[i - 1], outgoing = segmentBearings[i];
+      const change = (outgoing - incoming + 540) % 360 - 180;
+      if (Math.abs(change) < 3) continue;
+      if (bend.length && (Math.sign(change) !== Math.sign(bend[0].change)
+          || stops[i].distance - stops[bend.at(-1).index].distance > 35
+          || stops[i].distance - stops[bend[0].index].distance > 150)) finishBend();
+      if (Math.abs(change) < 42) bend.push({ index: i, change });
+      else finishBend();
+    }
+    finishBend();
+    turns.push(...wideTurns);
+    turns.sort((a, b) => a.distance - b.distance);
   }
   const turnPoints = Array.isArray(maneuvers)
     ? maneuvers.map(({ index, direction, roadName }) => ({
       distance: distances[index], point: coordinates[index], direction, roadName,
     })).filter(turn => turn.distance > 0 && turn.distance < length).sort((a, b) => a.distance - b.distance)
     : turns.map(({ distance, direction, roadName, point }) => ({ distance, direction, roadName, point }));
+  let lastClass, lastClassEnd;
+  for (let i = 1; i < roadClasses.length && i < distances.length; i++) {
+    const kind = roadClasses[i];
+    if ((kind !== 'main' && kind !== 'side') || distances[i] === distances[i - 1]) continue;
+    if (lastClass && lastClass !== kind && distances[i - 1] - lastClassEnd <= 90) {
+      const transition = kind === 'main' ? '主路' : '辅路';
+      const distance = lastClassEnd;
+      const nearby = turnPoints.reduce((closest, turn) => {
+        if (turn.roadTransition || !/^(左转|右转|偏左转|偏右转|靠左|靠右)$/.test(turn.direction)
+            || Math.abs(turn.distance - distance) > 32) return closest;
+        return !closest || Math.abs(turn.distance - distance) < Math.abs(closest.distance - distance) ? turn : closest;
+      }, undefined);
+      if (nearby) {
+        nearby.roadTransition = transition;
+        nearby.roadName = roadNames[i]?.trim() || nearby.roadName;
+      } else {
+        turnPoints.push({ distance, point: pointAt(distance), direction: `驶入${transition}`,
+          roadName: roadNames[i]?.trim() || '', roadTransition: transition });
+      }
+    }
+    lastClass = kind;
+    lastClassEnd = distances[i];
+  }
+  turnPoints.sort((a, b) => a.distance - b.distance);
   return { length, pointAt, poseAt, viewBearingAt, turns: turnPoints,
     turnAt: distance => turnPoints.find(turn => turn.distance > distance) };
 }

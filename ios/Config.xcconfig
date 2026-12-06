@@ -1,2 +1,3 @@
 TENCENT_WEB_SERVICE_KEY =
+TENCENT_IOS_KEY =
 #include? "Config.local.xcconfig"

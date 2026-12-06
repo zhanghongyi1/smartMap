@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { planForIOS } from './ios-routing.mjs';
-import { createPointReviewer } from './route-planner.mjs';
-import { routeOnLocalRoads } from './local-road-router.mjs';
+import { createPointReviewer, createRouteReplay } from './route-planner.mjs';
+import { routeOnLocalRoads, toGcj02 } from './local-road-router.mjs';
 
 const point = (longitude, latitude = 40) => ({ longitude, latitude });
 const node = (id, longitude, latitude = 40) => ({ type: 'node', id, ...point(longitude, latitude) });
@@ -22,6 +22,21 @@ test('uses named roads and follows mapped turn restrictions', () => {
   const result = routeOnLocalRoads([...nodes, ...roads, restriction], [], origin, destination, options);
   assert.deepEqual(result.route.coordinates, [origin, point(116.001), point(116.001, 40.001),
     point(116.004, 40.001), destination]);
+});
+
+test('recommends only tagged lanes carrying the selected route movement', () => {
+  const build = tags => [way(11, [1, 2], tags), ...roads.slice(1)];
+  const lanes = tags => routeOnLocalRoads([...nodes, ...build(tags)], [], origin, destination, options).junctions[0].lanes;
+  const expected = [
+    { directions: ['左转'], selected: false },
+    { directions: ['直行', '右转'], selected: true },
+    { directions: [], selected: false },
+  ];
+  assert.deepEqual(lanes({ oneway: 'yes', lanes: '3', 'turn:lanes': 'left|through;right|' }), expected);
+  assert.deepEqual(lanes({ 'turn:lanes:forward': 'left|through;right|', 'turn:lanes:backward': 'right' }), expected);
+  assert.equal(lanes({ lanes: '3', 'turn:lanes': 'left|through;right|' }), undefined);
+  assert.equal(lanes({ oneway: 'yes', lanes: '2', 'turn:lanes': 'left|through;right|' }), undefined);
+  assert.equal(lanes({ oneway: 'yes', 'turn:lanes': 'left|right' }), undefined);
 });
 
 test('uses a connected side street and excludes private shortcuts when a mapped edge hits a point', () => {
@@ -59,11 +74,73 @@ test('reports legal exits and approach-specific traffic signals along the chosen
     { direction: '左转', selected: false }, { direction: '直行', selected: true },
   ]);
   assert.deepEqual(result.trafficSignals, [result.junctions[0].distance]);
+  assert.equal(result.junctions[0].hasForwardBranch, false);
   const reverse = routeOnLocalRoads(data, [], destination, origin, options);
   assert.deepEqual(reverse.junctions[0].branches, [
     { direction: '直行', selected: true }, { direction: '右转', selected: false },
   ]);
   assert.deepEqual(reverse.trafficSignals, []);
+});
+
+test('distinguishes a right-hand through-road fork from a residential access road', () => {
+  const start = node(101, 116);
+  const split = node(102, 116.001);
+  const left = node(103, 116.003, 40.001);
+  const right = node(104, 116.003, 39.999);
+  const makeRoad = (id, nodes, highway) => way(id, nodes, { highway, oneway: 'yes' });
+  const incoming = makeRoad(110, [101, 102], 'primary');
+  const outgoing = makeRoad(112, [102, 104], 'primary');
+  const solve = leftClass => routeOnLocalRoads(
+    [start, split, left, right, incoming, makeRoad(111, [102, 103], leftClass), outgoing],
+    [], point(116), point(116.003, 39.999), options);
+  assert.equal(solve('primary_link').junctions[0].fork, '走右侧分岔');
+  assert.equal(solve('primary_link').junctions[0].hasForwardBranch, true);
+  assert.equal(solve('primary_link').junctions[0].forkSide, 'right');
+  assert.equal(solve('residential').junctions[0].fork, undefined);
+});
+
+test('derives service-road and ramp instructions from the chosen path at any location', () => {
+  const junctionNodes = [
+    node(201, 118.2, 31), node(202, 118.201, 31), node(203, 118.204, 31),
+    node(204, 118.203, 31.0005), node(205, 118.206, 31.001),
+  ];
+  const makeRoad = (id, nodes, highway, name) => way(id, nodes, { highway, oneway: 'yes', name });
+  const from = point(118.2, 31);
+  const instructions = (roads, to) => routeOnLocalRoads([...junctionNodes, ...roads], [], from, to, options)
+    .junctions.flatMap(junction => junction.connection ? [junction.connection] : []);
+
+  for (const frontage of ['滨海大道辅路', '机场东路辅路']) {
+    const local = [makeRoad(210, [201, 202, 203], 'primary', frontage)];
+    const ramp = makeRoad(211, [202, 204], 'trunk_link', '');
+    const through = makeRoad(212, [204, 205], 'trunk', '沿江快速路');
+    const complete = [...local, ramp, through];
+
+    assert.deepEqual(instructions(complete, point(118.204, 31)), [
+      { direction: '保持在辅路', roadName: frontage },
+    ]);
+    assert.deepEqual(instructions(complete, point(118.206, 31.001)), [
+      { direction: '驶入匝道', roadName: '' },
+      { direction: '汇入主路', roadName: '沿江快速路' },
+    ]);
+    assert.deepEqual(instructions(local, point(118.204, 31)), []);
+  }
+});
+
+test('keeps drivers on the G6 service road before the separate turn onto Longyu Ring Road', () => {
+  const elements = new Map();
+  for (const tile of ['2325-801', '2326-801']) {
+    const data = gunzipSync(readFileSync(new URL(`./ios/Resources/local-road-tiles/${tile}.json.gz`, import.meta.url)));
+    for (const element of JSON.parse(data).elements) elements.set(element.type + element.id, element);
+  }
+  const start = toGcj02(elements.get('node14022764847'));
+  const end = toGcj02(elements.get('node12344603394'));
+  const result = routeOnLocalRoads([...elements.values()], [], start, end, { alternativeCount: 1 });
+  const choice = result.junctions.find(junction => junction.connection?.direction === '保持在辅路');
+  assert.equal(choice?.connection.roadName, 'G6辅路');
+  assert.ok(choice.branches.some(branch => !branch.selected && branch.direction === '匝道'));
+  const { route } = result;
+  const next = createRouteReplay(route.coordinates, route.roadNames).turns.find(turn => turn.direction === '右转');
+  assert.ok(next.distance - choice.distance > 150);
 });
 
 test('tile selection includes the corridor across both endpoint tiles and room for detours', async () => {

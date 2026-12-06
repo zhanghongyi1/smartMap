@@ -37,8 +37,8 @@ final class CurrentLocation: NSObject, ObservableObject, CLLocationManagerDelega
     override init() {
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
-        manager.distanceFilter = 5
+        manager.distanceFilter = kCLDistanceFilterNone
+        manager.pausesLocationUpdatesAutomatically = false
         manager.activityType = .automotiveNavigation
         manager.showsBackgroundLocationIndicator = true
         refreshAuthorization()
@@ -46,9 +46,7 @@ final class CurrentLocation: NSObject, ObservableObject, CLLocationManagerDelega
 
     func locate(forNavigation: Bool = false, continueInBackground: Bool = false) {
         allowsNavigationInBackground = forNavigation && continueInBackground
-        manager.desiredAccuracy = forNavigation ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyNearestTenMeters
-        manager.distanceFilter = forNavigation ? kCLDistanceFilterNone : 5
-        manager.pausesLocationUpdatesAutomatically = !forNavigation
+        manager.desiredAccuracy = forNavigation ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyBest
         wantsTracking = true
         isLocating = latest.map { $0.timestamp.timeIntervalSinceNow < -15 } ?? true
         message = nil

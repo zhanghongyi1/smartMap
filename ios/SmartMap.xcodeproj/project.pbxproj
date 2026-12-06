@@ -12,23 +12,35 @@
 		3368AD264401FDF44B23C4C6 /* CustomRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 916954247A71B6BDE6D77177 /* CustomRoute.swift */; };
 		34328EF810465FAF9B5ED264 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 493AA80FA180F0B33F6A050D /* Foundation.framework */; };
 		3CE1D0DF78C6B909F06DAB73 /* SmartMapUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9D270FEDF455F76FF2AECA /* SmartMapUITests.swift */; };
-		400891278638D0BE2D8030AE /* QMapKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2466266A13EE7F1D9D988F24 /* QMapKit.xcframework */; };
 		45958BF2AA9AF011475D61E0 /* SmartMapApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26F9B27360BFF8AA1B0842AF /* SmartMapApp.swift */; };
 		469EBE377B05296CE235EF3D /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 493AA80FA180F0B33F6A050D /* Foundation.framework */; };
 		4AC3A600A36E9441F3CB68F6 /* cardududu-cameras.json in Resources */ = {isa = PBXBuildFile; fileRef = C1E3E3FF4110F8478EFAD14D /* cardududu-cameras.json */; };
 		4AD3669FEFE25B97ED691858 /* RouteEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46DDAFBE98800DF32F98C3C1 /* RouteEngine.swift */; };
 		5B18F553795C3135562EEAAC /* local-road-tiles in Resources */ = {isa = PBXBuildFile; fileRef = 47BBBB5510255A88CB83E1FC /* local-road-tiles */; };
 		5C0AA7113A66CBEFD40426C3 /* route-planner.mjs in Resources */ = {isa = PBXBuildFile; fileRef = D8E4803268475CDCC61E7A4F /* route-planner.mjs */; };
-		5CBD2A2C64DB0CA82A1407F6 /* QMapKit.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 72219C405A78F9C4AE7FBB2B /* QMapKit.bundle */; };
 		6EEBA3E45447A6A585F69FF8 /* route-export.mjs in Resources */ = {isa = PBXBuildFile; fileRef = F1BB89054DB6752CDF81CDC1 /* route-export.mjs */; };
 		7BFA9E2AC7E56E8683A6B542 /* TencentRouteMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = C952D85831EB7553FC32ED5F /* TencentRouteMap.swift */; };
 		9B39569A65A0F972BD5FEDB2 /* TencentNativeMap.m in Sources */ = {isa = PBXBuildFile; fileRef = C9FD28D3AFA3839DFA09260D /* TencentNativeMap.m */; };
 		AB04601CE1AC23E150018646 /* RouteCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08ACBF09B1BC445E016791CB /* RouteCanvas.swift */; };
 		AB4EA3A2B04EC43A148B0CFD /* RouteDataUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A62B0725B291C51D3562B95 /* RouteDataUpdates.swift */; };
-		BA6DD8E1D66C6BC9C0A624CF /* QMapFoundationKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2FB18239F3347EE116E9E825 /* QMapFoundationKit.xcframework */; };
 		CD6054C7F7E6287BE584065C /* LiveRouteNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00EC22ED2B6AEF386912526 /* LiveRouteNavigation.swift */; };
 		F027B9005F1FF7C8B6CE66B9 /* local-road-router.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 3895D41918CFBBD4FDF80CAB /* local-road-router.mjs */; };
 		FDF7E24A554A14E87B710CF1 /* ios-routing.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 4D6C0B64AB26F1E783F6B6E0 /* ios-routing.mjs */; };
+		C0D3359FDFE99FA56070E43F /* RouteResult.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A672214D4B3450D2EE7CE6A /* RouteResult.swift */; };
+		27DCAD765F7FF879920953F2 /* RouteTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = C48C2A7F3C46874572D26B0E /* RouteTrack.swift */; };
+		F41A956067B8BCECCCFC29E1 /* RouteScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = BDDFE976A83BB2F3463228BA /* RouteScreen.swift */; };
+		2170E8D54F0BCB684AC01BFF /* RouteOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94FC22FCDC2CB1075AACDC18 /* RouteOverview.swift */; };
+		A049C2997A4410D922FA1C5D /* NavigationVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38AD44EC029C10EEDA89A71C /* NavigationVoice.swift */; };
+		A3D5538D0C2FAA0D00B02CF1 /* NavigationVoiceSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29E24F2AA3DC3127D95856D3 /* NavigationVoiceSettings.swift */; };
+		BAECA74D1E12939324DF6CBF /* RouteComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C88707EDA6F3A614BEDCEA /* RouteComponents.swift */; };
+		C92B0BB1415C6E66BC3E9D2D /* RouteDocument.swift in Sources */ = {isa = PBXBuildFile; fileRef = 846E20642AC5AF8381E4452A /* RouteDocument.swift */; };
+		59797BF22B9E4D4410930F7C /* TencentPlaces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FBAB17E4FFB0B1F16C0E13A /* TencentPlaces.swift */; };
+		B8478FF5D617573966C4F9C8 /* RouteTraffic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 712242690EB86A78BE01AA91 /* RouteTraffic.swift */; };
+		9D8678FC8774BFD9E707A7CE /* RouteRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8857EA53B226E3E82B7F68F /* RouteRepository.swift */; };
+		9B005E992CB5880AEABBC357 /* PlaceSearchModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD3F392C38B12C2F62EF831A /* PlaceSearchModel.swift */; };
+		400891278638D0BE2D8030AE /* QMapKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2466266A13EE7F1D9D988F24 /* QMapKit.xcframework */; };
+		5CBD2A2C64DB0CA82A1407F6 /* QMapKit.bundle in Resources */ = {isa = PBXBuildFile; fileRef = 72219C405A78F9C4AE7FBB2B /* QMapKit.bundle */; };
+		BA6DD8E1D66C6BC9C0A624CF /* QMapFoundationKit.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2FB18239F3347EE116E9E825 /* QMapFoundationKit.xcframework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -46,17 +58,14 @@
 		A1C0A1000000000000000002 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		08ACBF09B1BC445E016791CB /* RouteCanvas.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RouteCanvas.swift; sourceTree = "<group>"; };
 		0D9D270FEDF455F76FF2AECA /* SmartMapUITests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SmartMapUITests.swift; sourceTree = "<group>"; };
-		2466266A13EE7F1D9D988F24 /* QMapKit.xcframework */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = wrapper.xcframework; name = QMapKit.xcframework; path = Vendor/QMapKit.xcframework; sourceTree = "<group>"; };
 		26F9B27360BFF8AA1B0842AF /* SmartMapApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SmartMapApp.swift; sourceTree = "<group>"; };
 		2A62B0725B291C51D3562B95 /* RouteDataUpdates.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RouteDataUpdates.swift; sourceTree = "<group>"; };
-		2FB18239F3347EE116E9E825 /* QMapFoundationKit.xcframework */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = wrapper.xcframework; name = QMapFoundationKit.xcframework; path = Vendor/QMapFoundationKit.xcframework; sourceTree = "<group>"; };
 		3895D41918CFBBD4FDF80CAB /* local-road-router.mjs */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "local-road-router.mjs"; path = "../local-road-router.mjs"; sourceTree = "<group>"; };
 		46DDAFBE98800DF32F98C3C1 /* RouteEngine.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RouteEngine.swift; sourceTree = "<group>"; };
 		47BBBB5510255A88CB83E1FC /* local-road-tiles */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = "local-road-tiles"; path = "Resources/local-road-tiles"; sourceTree = "<group>"; };
 		493AA80FA180F0B33F6A050D /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS14.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		4D6C0B64AB26F1E783F6B6E0 /* ios-routing.mjs */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "ios-routing.mjs"; path = "../ios-routing.mjs"; sourceTree = "<group>"; };
 		50BEC9FB967BBA352C953285 /* SmartMapUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SmartMapUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		72219C405A78F9C4AE7FBB2B /* QMapKit.bundle */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = "wrapper.plug-in"; name = QMapKit.bundle; path = "Vendor/QMapKit.xcframework/ios-arm64/QMapKit.framework/QMapKit.bundle"; sourceTree = "<group>"; };
 		81F17AC38BF02C66930CC662 /* CurrentLocation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CurrentLocation.swift; sourceTree = "<group>"; };
 		916954247A71B6BDE6D77177 /* CustomRoute.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CustomRoute.swift; sourceTree = "<group>"; };
 		B00EC22ED2B6AEF386912526 /* LiveRouteNavigation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveRouteNavigation.swift; sourceTree = "<group>"; };
@@ -66,6 +75,21 @@
 		D8E4803268475CDCC61E7A4F /* route-planner.mjs */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "route-planner.mjs"; path = "../route-planner.mjs"; sourceTree = "<group>"; };
 		F003620BDFA4BBEA16CF30B9 /* SmartMap.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SmartMap.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F1BB89054DB6752CDF81CDC1 /* route-export.mjs */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; name = "route-export.mjs"; path = "../route-export.mjs"; sourceTree = "<group>"; };
+		2A672214D4B3450D2EE7CE6A /* RouteResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RouteResult.swift; path = "Domain/RouteResult.swift"; sourceTree = "<group>"; };
+		C48C2A7F3C46874572D26B0E /* RouteTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RouteTrack.swift; path = "Domain/RouteTrack.swift"; sourceTree = "<group>"; };
+		BDDFE976A83BB2F3463228BA /* RouteScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RouteScreen.swift; path = "Features/Planning/RouteScreen.swift"; sourceTree = "<group>"; };
+		94FC22FCDC2CB1075AACDC18 /* RouteOverview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RouteOverview.swift; path = "Features/Navigation/RouteOverview.swift"; sourceTree = "<group>"; };
+		38AD44EC029C10EEDA89A71C /* NavigationVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NavigationVoice.swift; path = "Data/NavigationVoice.swift"; sourceTree = "<group>"; };
+		29E24F2AA3DC3127D95856D3 /* NavigationVoiceSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = NavigationVoiceSettings.swift; path = "Features/Navigation/NavigationVoiceSettings.swift"; sourceTree = "<group>"; };
+		59C88707EDA6F3A614BEDCEA /* RouteComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RouteComponents.swift; path = "UI/RouteComponents.swift"; sourceTree = "<group>"; };
+		846E20642AC5AF8381E4452A /* RouteDocument.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RouteDocument.swift; path = "Features/Navigation/RouteDocument.swift"; sourceTree = "<group>"; };
+		2FBAB17E4FFB0B1F16C0E13A /* TencentPlaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TencentPlaces.swift; path = "Data/TencentPlaces.swift"; sourceTree = "<group>"; };
+		712242690EB86A78BE01AA91 /* RouteTraffic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RouteTraffic.swift; path = "Data/RouteTraffic.swift"; sourceTree = "<group>"; };
+		E8857EA53B226E3E82B7F68F /* RouteRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = RouteRepository.swift; path = "Data/RouteRepository.swift"; sourceTree = "<group>"; };
+		DD3F392C38B12C2F62EF831A /* PlaceSearchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PlaceSearchModel.swift; path = "Features/Planning/PlaceSearchModel.swift"; sourceTree = "<group>"; };
+		2466266A13EE7F1D9D988F24 /* QMapKit.xcframework */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = wrapper.xcframework; name = QMapKit.xcframework; path = Vendor/QMapKit.xcframework; sourceTree = "<group>"; };
+		2FB18239F3347EE116E9E825 /* QMapFoundationKit.xcframework */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = wrapper.xcframework; name = QMapFoundationKit.xcframework; path = Vendor/QMapFoundationKit.xcframework; sourceTree = "<group>"; };
+		72219C405A78F9C4AE7FBB2B /* QMapKit.bundle */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = "wrapper.plug-in"; name = QMapKit.bundle; path = "Vendor/QMapKit.xcframework/ios-arm64/QMapKit.framework/QMapKit.bundle"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -73,9 +97,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				34328EF810465FAF9B5ED264 /* Foundation.framework in Frameworks */,
 				400891278638D0BE2D8030AE /* QMapKit.xcframework in Frameworks */,
 				BA6DD8E1D66C6BC9C0A624CF /* QMapFoundationKit.xcframework in Frameworks */,
+				34328EF810465FAF9B5ED264 /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -103,21 +127,18 @@
 			children = (
 				D6B25C6297AF6BCB3D4F9168 /* Products */,
 				26C9DCAE824F04F87841158D /* Frameworks */,
-				26F9B27360BFF8AA1B0842AF /* SmartMapApp.swift */,
-				A1C0A1000000000000000002 /* Assets.xcassets */,
-				916954247A71B6BDE6D77177 /* CustomRoute.swift */,
-				08ACBF09B1BC445E016791CB /* RouteCanvas.swift */,
-				0D9D270FEDF455F76FF2AECA /* SmartMapUITests.swift */,
-				46DDAFBE98800DF32F98C3C1 /* RouteEngine.swift */,
-				9CE34D95534A519079224D8C /* Shared Routing */,
-				2A62B0725B291C51D3562B95 /* RouteDataUpdates.swift */,
-				81F17AC38BF02C66930CC662 /* CurrentLocation.swift */,
-				C952D85831EB7553FC32ED5F /* TencentRouteMap.swift */,
-				C9FD28D3AFA3839DFA09260D /* TencentNativeMap.m */,
+				F8A7CA7A8D8C001F945467D7 /* Domain */,
+				F797EE1FC03889CF1E178065 /* Data */,
+				745EBE0088E3F6CA2AF741D3 /* Planning */,
+				4D0810F8C2AD721B9E95E3C6 /* Navigation */,
+				0552E2104B55086F84242441 /* UI */,
 				2466266A13EE7F1D9D988F24 /* QMapKit.xcframework */,
 				2FB18239F3347EE116E9E825 /* QMapFoundationKit.xcframework */,
 				72219C405A78F9C4AE7FBB2B /* QMapKit.bundle */,
-				B00EC22ED2B6AEF386912526 /* LiveRouteNavigation.swift */,
+				26F9B27360BFF8AA1B0842AF /* SmartMapApp.swift */,
+				A1C0A1000000000000000002 /* Assets.xcassets */,
+				0D9D270FEDF455F76FF2AECA /* SmartMapUITests.swift */,
+				9CE34D95534A519079224D8C /* Shared Routing */,
 				DF64A61F30BC0DA50008D94C /* Recovered References */,
 			);
 			sourceTree = "<group>";
@@ -157,6 +178,61 @@
 			children = (
 			);
 			name = "Recovered References";
+			sourceTree = "<group>";
+		};
+		F8A7CA7A8D8C001F945467D7 /* Domain */ = {
+			isa = PBXGroup;
+			children = (
+				2A672214D4B3450D2EE7CE6A /* RouteResult.swift */,
+				C48C2A7F3C46874572D26B0E /* RouteTrack.swift */,
+				916954247A71B6BDE6D77177 /* CustomRoute.swift */,
+				B00EC22ED2B6AEF386912526 /* LiveRouteNavigation.swift */,
+			);
+			name = Domain;
+			sourceTree = "<group>";
+		};
+		F797EE1FC03889CF1E178065 /* Data */ = {
+			isa = PBXGroup;
+			children = (
+				38AD44EC029C10EEDA89A71C /* NavigationVoice.swift */,
+				2FBAB17E4FFB0B1F16C0E13A /* TencentPlaces.swift */,
+				712242690EB86A78BE01AA91 /* RouteTraffic.swift */,
+				E8857EA53B226E3E82B7F68F /* RouteRepository.swift */,
+				46DDAFBE98800DF32F98C3C1 /* RouteEngine.swift */,
+				2A62B0725B291C51D3562B95 /* RouteDataUpdates.swift */,
+				81F17AC38BF02C66930CC662 /* CurrentLocation.swift */,
+			);
+			name = Data;
+			sourceTree = "<group>";
+		};
+		745EBE0088E3F6CA2AF741D3 /* Planning */ = {
+			isa = PBXGroup;
+			children = (
+				BDDFE976A83BB2F3463228BA /* RouteScreen.swift */,
+				DD3F392C38B12C2F62EF831A /* PlaceSearchModel.swift */,
+			);
+			name = Planning;
+			sourceTree = "<group>";
+		};
+		4D0810F8C2AD721B9E95E3C6 /* Navigation */ = {
+			isa = PBXGroup;
+			children = (
+				94FC22FCDC2CB1075AACDC18 /* RouteOverview.swift */,
+				29E24F2AA3DC3127D95856D3 /* NavigationVoiceSettings.swift */,
+				846E20642AC5AF8381E4452A /* RouteDocument.swift */,
+			);
+			name = Navigation;
+			sourceTree = "<group>";
+		};
+		0552E2104B55086F84242441 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				59C88707EDA6F3A614BEDCEA /* RouteComponents.swift */,
+				08ACBF09B1BC445E016791CB /* RouteCanvas.swift */,
+				C952D85831EB7553FC32ED5F /* TencentRouteMap.swift */,
+				C9FD28D3AFA3839DFA09260D /* TencentNativeMap.m */,
+			);
+			name = UI;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -237,6 +313,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5CBD2A2C64DB0CA82A1407F6 /* QMapKit.bundle in Resources */,
 				A1C0A1000000000000000001 /* Assets.xcassets in Resources */,
 				5C0AA7113A66CBEFD40426C3 /* route-planner.mjs in Resources */,
 				F027B9005F1FF7C8B6CE66B9 /* local-road-router.mjs in Resources */,
@@ -244,7 +321,6 @@
 				FDF7E24A554A14E87B710CF1 /* ios-routing.mjs in Resources */,
 				4AC3A600A36E9441F3CB68F6 /* cardududu-cameras.json in Resources */,
 				5B18F553795C3135562EEAAC /* local-road-tiles in Resources */,
-				5CBD2A2C64DB0CA82A1407F6 /* QMapKit.bundle in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -257,6 +333,18 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C0D3359FDFE99FA56070E43F /* RouteResult.swift in Sources */,
+				27DCAD765F7FF879920953F2 /* RouteTrack.swift in Sources */,
+				F41A956067B8BCECCCFC29E1 /* RouteScreen.swift in Sources */,
+				2170E8D54F0BCB684AC01BFF /* RouteOverview.swift in Sources */,
+				A049C2997A4410D922FA1C5D /* NavigationVoice.swift in Sources */,
+				A3D5538D0C2FAA0D00B02CF1 /* NavigationVoiceSettings.swift in Sources */,
+				BAECA74D1E12939324DF6CBF /* RouteComponents.swift in Sources */,
+				C92B0BB1415C6E66BC3E9D2D /* RouteDocument.swift in Sources */,
+				59797BF22B9E4D4410930F7C /* TencentPlaces.swift in Sources */,
+				B8478FF5D617573966C4F9C8 /* RouteTraffic.swift in Sources */,
+				9D8678FC8774BFD9E707A7CE /* RouteRepository.swift in Sources */,
+				9B005E992CB5880AEABBC357 /* PlaceSearchModel.swift in Sources */,
 				45958BF2AA9AF011475D61E0 /* SmartMapApp.swift in Sources */,
 				3368AD264401FDF44B23C4C6 /* CustomRoute.swift in Sources */,
 				AB04601CE1AC23E150018646 /* RouteCanvas.swift in Sources */,
@@ -393,6 +481,13 @@
 					"-lsqlite3",
 					"-ObjC",
 					"$(SMARTMAP_MAP_METALFX)",
+
+
+
+
+
+
+
 				);
 				"SMARTMAP_MAP_METALFX[sdk=iphoneos*]" = "-framework MetalFX";
 				PRODUCT_BUNDLE_IDENTIFIER = com.smartmap.ios;
@@ -499,6 +594,13 @@
 					"-lsqlite3",
 					"-ObjC",
 					"$(SMARTMAP_MAP_METALFX)",
+
+
+
+
+
+
+
 				);
 				"SMARTMAP_MAP_METALFX[sdk=iphoneos*]" = "-framework MetalFX";
 				PRODUCT_BUNDLE_IDENTIFIER = com.smartmap.ios;

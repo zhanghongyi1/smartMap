@@ -126,6 +126,7 @@ export async function planForIOS(input, key) {
   const source = __smartMapAsset('./cardududu-cameras.json');
   if (source == null) throw Error('点位数据未打包。');
   const cameraData = JSON.parse(source).cameras;
+  if (!Array.isArray(cameraData)) throw Error('点位数据格式无效，无法进行避让复核。');
   const motion = input.originMotion;
   const validMotion = Number.isFinite(motion?.heading) && motion.heading >= 0 && motion.heading < 360
     && Number.isFinite(motion?.speed) && motion.speed >= 1.39
@@ -157,21 +158,24 @@ export async function planForIOS(input, key) {
       : result.reason === 'ENDPOINT_NOT_ON_ROAD' ? `${unreachable.join('，')}。请在腾讯地点列表选择停车场入口或临街地点。`
       : '未找到通过点位复核的本地路线。');
   }
-  const alternatives = (result.alternatives ?? [result]).slice(0, 2)
+  const verifiedCandidates = (result.alternatives ?? [result])
+    .filter(candidate => candidate.route?.coordinates.length >= 2 && candidate.blockers?.length === 0);
+  if (!verifiedCandidates.length) throw Error('没有通过避让复核的可用路线。');
+  const alternatives = verifiedCandidates.slice(0, 2)
     .map(candidate => serializeRoute(candidate, originName, destinationName, destination));
   return { ...alternatives[0], alternatives };
 }
 
 function serializeRoute(result, originName, destinationName, destination) {
   const { route } = result;
-  const replay = createRouteReplay(route.coordinates, route.roadNames);
+  const replay = createRouteReplay(route.coordinates, route.roadNames, undefined, route.roadClasses);
   if (!replay) throw Error('路线没有可回放的路段。');
   const roadSections = [];
   for (let start = 1; start < route.roadNames.length;) {
     const name = route.roadNames[start];
     let end = start;
     while (end + 1 < route.roadNames.length && route.roadNames[end + 1] === name) end++;
-    if (name) roadSections.push({ startIndex: start - 1, endIndex: end });
+    if (name) roadSections.push({ startIndex: start - 1, endIndex: end, name });
     start = end + 1;
   }
   return {
@@ -189,7 +193,7 @@ function serializeRoute(result, originName, destinationName, destination) {
     originGapMeters: result.originGapMeters,
     destinationGapMeters: result.destinationGapMeters,
     points: result.points ?? [],
-    blockerCount: 0,
+    blockerCount: result.blockers.length,
     needsReview: false,
   };
 }

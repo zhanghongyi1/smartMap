@@ -146,6 +146,46 @@ export function routeOnLocalRoads(elements, cameras, origin, destination, option
   return { ...alternatives[0], alternatives };
 }
 
+const laneDirections = new Map([
+  ['left', '左转'], ['slight_left', '偏左转'], ['sharp_left', '左后转'],
+  ['through', '直行'], ['right', '右转'], ['slight_right', '偏右转'],
+  ['sharp_right', '右后转'], ['reverse', '掉头'],
+]);
+
+function laneGuidance(tags, forward, oneWay, direction) {
+  const suffix = forward ? 'forward' : 'backward';
+  const raw = tags[`turn:lanes:${suffix}`] ?? (oneWay !== 'no' ? tags['turn:lanes'] : undefined);
+  if (typeof raw !== 'string' || !raw) return undefined;
+  const lanes = raw.split('|');
+  const count = Number(tags[`lanes:${suffix}`] ?? (oneWay !== 'no' ? tags.lanes : undefined));
+  if (lanes.length > 10 || (Number.isInteger(count) && count > 0 && lanes.length !== count)) return undefined;
+  const result = lanes.map(lane => {
+    const directions = [...new Set(lane.split(';').map(tag => laneDirections.get(tag.trim())).filter(Boolean))];
+    return { directions, selected: directions.includes(direction) };
+  });
+  return result.some(lane => lane.selected) ? result : undefined;
+}
+
+const highwayRamp = /^(motorway|trunk)_link$/;
+
+function connectionGuidance(incoming, next, exits) {
+  const incomingRamp = highwayRamp.test(incoming.highway);
+  const outgoingRamp = highwayRamp.test(next.highway);
+  if (!incomingRamp && outgoingRamp) {
+    return { direction: '驶入匝道', roadName: '' };
+  }
+  if (incomingRamp && !outgoingRamp) {
+    if (next.kind === 'side') return { direction: '汇入辅路', roadName: next.name };
+    if (next.kind === 'main' || next.highway === 'trunk') {
+      return { direction: '汇入主路', roadName: next.name };
+    }
+  }
+  if (incoming.kind === 'side' && next.kind === 'side'
+      && [...exits.values()].some(edge => edge.physicalTo !== next.physicalTo && highwayRamp.test(edge.highway))) {
+    return { direction: '保持在辅路', roadName: next.name || incoming.name };
+  }
+}
+
 function prepareRoadGraph(elements, cameras, convert) {
   const points = new Map(), edges = new Map(), roadNodes = new Set();
   const review = createPointReviewer(cameras);
@@ -153,12 +193,12 @@ function prepareRoadGraph(elements, cameras, convert) {
   for (const node of elements) {
     if (node.type === 'node') points.set(node.id, { id: node.id, ...convert(node), tags: node.tags ?? {} });
   }
-  function addEdge(from, to, way, name, kind, speed, forward) {
+  function addEdge(from, to, way, name, kind, highway, speed, forward, laneSource) {
     if (!from || !to) return;
     const meters = distance(from, to);
     if (meters < .05) return;
-    const edge = { from, to, way, name, kind, meters, forward,
-      seconds: meters / speed * 3.6, physicalFrom: from.id, physicalTo: to.id };
+    const edge = { from, to, way, name, kind, highway, meters, forward,
+      seconds: meters / speed * 3.6, physicalFrom: from.id, physicalTo: to.id, laneSource };
     if (!edges.has(from.id)) edges.set(from.id, []);
     edges.get(from.id).push(edge);
     roadNodes.add(from);
@@ -173,10 +213,11 @@ function prepareRoadGraph(elements, cameras, convert) {
     const name = tags['name:zh'] ?? tags.name ?? '';
     const kind = /辅路/.test(name) ? 'side' : /主路/.test(name) || tags.highway === 'motorway' ? 'main' : 'unknown';
     const speed = Number(tags.maxspeed) || (/motorway|trunk/.test(tags.highway) ? 65 : /primary|secondary/.test(tags.highway) ? 40 : 25);
+    const laneSource = { tags, oneWay };
     for (let i = 1; i < nodes.length; i++) {
       const from = points.get(nodes[i - 1]), to = points.get(nodes[i]);
-      if (oneWay !== '-1') addEdge(from, to, id, name, kind, speed, true);
-      if (['-1', 'no', '0', 'false'].includes(oneWay)) addEdge(to, from, id, name, kind, speed, false);
+      if (oneWay !== '-1') addEdge(from, to, id, name, kind, tags.highway, speed, true, i === nodes.length - 1 ? laneSource : undefined);
+      if (['-1', 'no', '0', 'false'].includes(oneWay)) addEdge(to, from, id, name, kind, tags.highway, speed, false, i === 1 ? laneSource : undefined);
     }
   }
   const physicalEdges = [...edges.values()].flat();
@@ -326,16 +367,48 @@ function searchRoads(elements, cameras, origin, destination, {
       && (!signalDirection || signalDirection === (incoming.forward ? 'forward' : 'backward'))) {
       trafficSignals.push(meters);
     }
-    const exits = [...new Set(exitsAfter(incoming).map(edge => edge.physicalTo))];
-    if (exits.length < 2) continue;
+    const exits = new Map(exitsAfter(incoming).map(edge => [edge.physicalTo, edge]));
+    const connection = connectionGuidance(incoming, next, exits);
+    if (exits.size < 2 && !connection) continue;
     const approach = bearing(points.get(incoming.physicalFrom), node);
-    const branches = exits.map(id => {
+    const branches = [...exits].map(([id, edge]) => {
       const angle = (bearing(node, points.get(id)) - approach + 540) % 360 - 180;
       const direction = Math.abs(angle) <= 30 ? '直行'
         : Math.abs(angle) >= 150 ? '掉头' : angle < 0 ? '左转' : '右转';
-      return { angle, direction, selected: id === next.physicalTo };
+      return { angle, direction, highway: edge.highway, selected: id === next.physicalTo };
     }).sort((a, b) => a.angle - b.angle);
-    junctions.push({ distance: meters, branches: branches.map(({ direction, selected }) => ({ direction, selected })) });
+    const selected = branches.find(branch => branch.selected);
+    const lanes = incoming.laneSource && selected && !branches.some(branch => !branch.selected && branch.direction === selected.direction)
+      ? laneGuidance(incoming.laneSource.tags, incoming.forward, incoming.laneSource.oneWay, selected.direction)
+      : undefined;
+    // Forward branches on through roads form a fork; residential entrances and
+    // ordinary perpendicular cross streets do not.
+    const throughRoad = /^(motorway|trunk|primary|secondary|tertiary)(_link)?$/;
+    const forward = branches.filter(branch => Math.abs(branch.angle) <= 48 && throughRoad.test(branch.highway));
+    const others = forward.filter(branch => !branch.selected && Math.abs(branch.angle - selected?.angle) >= 18);
+    let fork;
+    if (throughRoad.test(incoming.highway) && forward.includes(selected) && others.length) {
+      if (Math.abs(selected.angle) <= 12) fork = '分岔直行';
+      else if (others.every(branch => selected.angle < branch.angle)) fork = '走左侧分岔';
+      else if (others.every(branch => selected.angle > branch.angle)) fork = '走右侧分岔';
+    }
+    const otherNames = new Set([...exits.values()].map(edge => edge.name).filter(name => name && name !== incoming.name));
+    const crossRoad = next.name !== incoming.name && next.name ? next.name
+      : otherNames.size === 1 ? otherNames.values().next().value : undefined;
+    const name = incoming.name && crossRoad ? `${incoming.name}与${crossRoad}交叉口` : undefined;
+    const hasForwardBranch = branches.some(branch => !branch.selected && Math.abs(branch.angle) <= 48);
+    let forkSide;
+    if (selected && Math.abs(selected.angle) <= 48 && hasForwardBranch) {
+      const choices = branches.filter(branch => !branch.selected && Math.abs(branch.angle) <= 48);
+      if (choices.every(branch => Math.abs(branch.angle - selected.angle) >= 8)) {
+        if (choices.every(branch => branch.angle > selected.angle)) forkSide = 'left';
+        else if (choices.every(branch => branch.angle < selected.angle)) forkSide = 'right';
+        else if (choices.length === 2) forkSide = 'middle';
+      }
+    }
+    junctions.push({ distance: meters, hasForwardBranch, forkSide, branches: branches.map(({ direction, selected, highway }) => ({
+      direction: connection && !selected && highwayRamp.test(highway) ? '匝道' : direction, selected,
+    })), lanes, fork, name, connection });
   }
   const route = { coordinates: coordinates.map(({ latitude, longitude }) => ({ latitude, longitude })),
     roadNames: ['', ...path.map(edge => edge.name)], roadClasses: ['unknown', ...path.map(edge => edge.kind)] };

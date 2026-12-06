@@ -1,6 +1,6 @@
 # SmartMap
 
-腾讯地图与本地道路规划实验，包含 Web 页面和 iOS 应用。本地路网覆盖北京市全境，并保留区域提取包内的边界周边道路。
+本地道路规划实验，包含使用腾讯地图的 Web 页面和使用腾讯地图的 iOS 应用。本地路网覆盖北京市全境，并保留区域提取包内的边界周边道路。
 
 ## Web 运行
 
@@ -16,8 +16,8 @@ node experiment-server.mjs
 ## iOS 运行
 
 需要 Xcode 和 iOS 17 及以上。运行 `sh ios/install-tencent-map-sdk.sh` 安装腾讯 SDK。
-创建 `ios/Config.local.xcconfig`，填写 `TENCENT_WEB_SERVICE_KEY = 你自己的Key`。
-打开 `ios/SmartMap.xcodeproj`，选择自己的签名团队后运行。原生地图 SDK 需在腾讯控制台绑定 Bundle ID。
+在本地的 `ios/Config.local.xcconfig` 配置 `TENCENT_IOS_KEY` 和 `TENCENT_WEB_SERVICE_KEY`。前者在腾讯控制台绑定应用 Bundle Identifier，后者用于地点搜索、地址解析和路线级路况查询。
+打开 `ios/SmartMap.xcodeproj`，选择自己的签名团队，在 iPhone 真机运行。通过本地配置注入的 Web 服务 AK 会进入应用包，公开分发时应将 Web 服务请求改为经过自有后端。
 
 ## 验证
 
@@ -30,5 +30,5 @@ node --test route-planner.test.mjs local-road-router.test.mjs ios-local-planning
 ## 数据与第三方依赖
 
 OpenStreetMap 数据 © OpenStreetMap 贡献者，适用 ODbL，来源说明见 ROUTING.md 和路网 manifest。
-点位数据来源见 `cardududu-cameras.json`。腾讯 SDK 通过安装脚本单独获取。
+点位数据来源见 `cardududu-cameras.json`。腾讯 iOS SDK 通过安装脚本单独获取。
 公开仓库的可见性不改变第三方数据和 SDK 的许可条件。
