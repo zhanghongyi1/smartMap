@@ -1,20 +1,17 @@
 import AVFoundation
 
 enum NavigationVoice {
-    static let preferenceKey = "smartmap.navigationVoice"
     static let enabledKey = "smartmap.navigationVoiceEnabled"
     static let rateKey = "smartmap.navigationVoiceRate"
     static let normalRate = 0.92
 
-    static var available: [AVSpeechSynthesisVoice] {
-        AVSpeechSynthesisVoice.speechVoices()
-            .filter { $0.language.hasPrefix("zh-") }
-            .sorted {
-                if $0.language != $1.language { return $0.language < $1.language }
-                if $0.quality != $1.quality { return $0.quality.rawValue > $1.quality.rawValue }
-                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
-            }
-    }
+    private static let mandarinVoice = AVSpeechSynthesisVoice.speechVoices()
+        .filter { $0.language == "zh-CN" }
+        .sorted {
+            if $0.quality != $1.quality { return $0.quality.rawValue > $1.quality.rawValue }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+        .first ?? AVSpeechSynthesisVoice(language: "zh-CN")
 
     static func makeSynthesizer() -> AVSpeechSynthesizer {
         let synthesizer = AVSpeechSynthesizer()
@@ -27,11 +24,9 @@ enum NavigationVoice {
         synthesizer.stopSpeaking(at: .immediate)
     }
 
-    static func play(_ text: String, identifier: String, rate: Double, using synthesizer: AVSpeechSynthesizer, interrupt: Bool = true) {
-        let voice = identifier.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: identifier)
+    static func play(_ text: String, rate: Double, using synthesizer: AVSpeechSynthesizer, interrupt: Bool = true) {
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = voice ?? available.first { $0.language == "zh-CN" }
-            ?? AVSpeechSynthesisVoice(language: "zh-CN")
+        utterance.voice = mandarinVoice
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * Float(rate)
         if interrupt { stop(synthesizer) }
         synthesizer.speak(utterance)

@@ -173,9 +173,11 @@ function serializeRoute(result, originName, destinationName, destination) {
   const roadSections = [];
   for (let start = 1; start < route.roadNames.length;) {
     const name = route.roadNames[start];
+    const laneCount = route.roadLaneCounts?.[start];
     let end = start;
-    while (end + 1 < route.roadNames.length && route.roadNames[end + 1] === name) end++;
-    if (name) roadSections.push({ startIndex: start - 1, endIndex: end, name });
+    while (end + 1 < route.roadNames.length && route.roadNames[end + 1] === name
+        && route.roadLaneCounts?.[end + 1] === laneCount) end++;
+    if (name || laneCount) roadSections.push({ startIndex: start - 1, endIndex: end, name: name || undefined, laneCount });
     start = end + 1;
   }
   return {

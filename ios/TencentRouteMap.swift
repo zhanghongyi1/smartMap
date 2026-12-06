@@ -88,6 +88,7 @@ struct TencentRoutePreview: View {
     var guidanceMarkers: [NavigationMapMarker] = []
     var cameraMarkers: [NavigationMapMarker] = []
     var traffic: RouteTraffic?
+    var showsFenceWarning = true
     var onPick: ((CustomRoute.Point) -> Void)?
     var onCameraGesture: (() -> Void)?
 
@@ -158,7 +159,7 @@ struct TencentRoutePreview: View {
                                 .allowsHitTesting(false)
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.borderless)
                     .padding(12)
                     .padding(.top, extendsUnderSafeArea ? 72 : 0)
                     .zIndex(2)
@@ -202,7 +203,7 @@ struct TencentRoutePreview: View {
             }
         }
         .overlay(alignment: .top) {
-            if roadFence.outside {
+            if showsFenceWarning && roadFence.outside {
                 Label("已驶出本地路网覆盖范围，无法继续本地避让规划", systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline.bold()).foregroundStyle(.white).padding(12)
                     .background(.red, in: RoundedRectangle(cornerRadius: 12)).padding(10)

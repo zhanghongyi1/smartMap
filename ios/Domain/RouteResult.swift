@@ -14,8 +14,6 @@ struct RouteResult: Codable {
         let name: String?
         let matched: Bool
         var reviewReason: String? = nil
-        var sourceCategory: String? = nil
-        var updatedAt: Date? = nil
     }
 
     struct Junction: Codable {
@@ -37,6 +35,7 @@ struct RouteResult: Codable {
         }
 
         let lanes: [Lane]?
+        var laneCount: Int? = nil
         let fork: String?
         let connection: Connection?
         let name: String?
@@ -54,6 +53,7 @@ struct RouteResult: Codable {
         let startIndex: Int
         let endIndex: Int
         let name: String?
+        var laneCount: Int? = nil
     }
 
     var route: CustomRoute
@@ -121,38 +121,5 @@ struct RouteResult: Codable {
             return Turn(distance: junction.distance, direction: direction, roadName: "")
         }
         return turn
-    }
-}
-
-extension RouteResult.ReviewPoint {
-    private static let cameraDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
-        formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter
-    }()
-
-    static func cameraDate(from text: String) -> Date? {
-        cameraDateFormatter.date(from: text)
-    }
-
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        latitude = try values.decode(Double.self, forKey: .latitude)
-        longitude = try values.decode(Double.self, forKey: .longitude)
-        name = try values.decodeIfPresent(String.self, forKey: .name)
-        matched = try values.decode(Bool.self, forKey: .matched)
-        reviewReason = try values.decodeIfPresent(String.self, forKey: .reviewReason)
-        sourceCategory = try values.decodeIfPresent(String.self, forKey: .sourceCategory)
-        if let text = try? values.decode(String.self, forKey: .updatedAt) {
-            updatedAt = Self.cameraDate(from: text)
-        } else {
-            updatedAt = try values.decodeIfPresent(Date.self, forKey: .updatedAt)
-        }
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case latitude, longitude, name, matched, reviewReason, sourceCategory, updatedAt
     }
 }

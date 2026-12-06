@@ -96,7 +96,7 @@ final class SmartMapUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["navigationSpeed"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["navigationTripEstimate"].exists)
         XCTAssertTrue(app.descendants(matching: .any)["navigationProgress"].exists)
-        XCTAssertTrue(app.buttons["车头朝上"].exists)
+        XCTAssertFalse(app.buttons["全程概览"].exists)
         XCTAssertTrue(app.buttons["暂停模拟"].exists)
         let snapshot = XCTAttachment(screenshot: app.screenshot())
         snapshot.name = "行驶中的导航界面"
@@ -105,13 +105,11 @@ final class SmartMapUITests: XCTestCase {
         app.buttons["暂停模拟"].tap()
         XCTAssertTrue(app.buttons["继续模拟"].exists)
 
-        let overview = app.buttons["全程概览"]
-        overview.tap()
-        XCTAssertFalse(overview.exists)
-        let resume = app.buttons["resumeNavigationCamera"]
-        XCTAssertEqual(resume.label, "继续导航")
-        resume.tap()
-        XCTAssertTrue(overview.exists)
+        let options = app.buttons["导航设置"]
+        options.tap()
+        app.buttons["全程概览"].tap()
+        options.tap()
+        app.buttons["继续导航"].tap()
         app.buttons["退出导航"].tap()
         XCTAssertTrue(app.navigationBars["路线预览"].exists)
         app.buttons["返回"].tap()

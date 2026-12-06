@@ -3,10 +3,67 @@ import SwiftUI
 enum NavigationPalette {
     static let accent = Color.accentColor
     static let onAccent = Color("OnAccent")
+    static let controlFill = Color(uiColor: .secondarySystemBackground)
     static let destination = Color("DestinationColor")
     static let ink = Color(red: 0.04, green: 0.13, blue: 0.17)
     static let guidanceAccent = Color(red: 0.46, green: 0.78, blue: 1.0)
     static let nightMapTint = Color(red: 0.035, green: 0.14, blue: 0.34)
+}
+
+struct LaneMergeArrow: Shape {
+    let left: Bool
+
+    func path(in rect: CGRect) -> Path {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + (left ? x : 1 - x) * rect.width,
+                    y: rect.minY + y * rect.height)
+        }
+
+        var path = Path()
+        path.move(to: point(0.38, 0.92))
+        path.addLine(to: point(0.38, 0.10))
+        path.move(to: point(0.12, 0.33))
+        path.addLine(to: point(0.38, 0.10))
+        path.addLine(to: point(0.64, 0.33))
+        path.move(to: point(0.87, 0.92))
+        path.addCurve(to: point(0.38, 0.44), control1: point(0.87, 0.64), control2: point(0.38, 0.66))
+        return path
+    }
+}
+
+struct MapControlLayout: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.body.weight(.semibold))
+            .frame(width: 46, height: 46)
+            .foregroundStyle(NavigationPalette.accent)
+            .background(NavigationPalette.controlFill, in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+    }
+}
+
+struct AppSheet<Content: View>: View {
+    let title: String
+    let closeTitle: String
+    let onClose: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        NavigationStack {
+            content
+                .background(Color(uiColor: .systemGroupedBackground))
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(Color(uiColor: .systemBackground), for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(closeTitle, action: onClose).fontWeight(.semibold)
+                    }
+                }
+        }
+        .tint(NavigationPalette.accent)
+    }
 }
 
 struct TrafficLegendLabel: LabelStyle {
@@ -20,7 +77,7 @@ struct TrafficLegendLabel: LabelStyle {
     }
 }
 
-struct MapBottomCard: ViewModifier {
+struct MapBottomControlsLayout: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 23)
         content

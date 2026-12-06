@@ -36,7 +36,10 @@ test('recommends only tagged lanes carrying the selected route movement', () => 
   assert.deepEqual(lanes({ 'turn:lanes:forward': 'left|through;right|', 'turn:lanes:backward': 'right' }), expected);
   assert.equal(lanes({ lanes: '3', 'turn:lanes': 'left|through;right|' }), undefined);
   assert.equal(lanes({ oneway: 'yes', lanes: '2', 'turn:lanes': 'left|through;right|' }), undefined);
-  assert.equal(lanes({ oneway: 'yes', 'turn:lanes': 'left|right' }), undefined);
+  assert.deepEqual(lanes({ oneway: 'yes', 'turn:lanes': 'left|right' }), [
+    { directions: ['左转'], selected: false },
+    { directions: ['右转'], selected: false },
+  ]);
 });
 
 test('uses a connected side street and excludes private shortcuts when a mapped edge hits a point', () => {
@@ -219,4 +222,94 @@ test('default Lenovo to Longyue route uses original local anchors and turns off 
   // Review every segment, conservatively ignoring this camera's direction tag.
   assert.deepEqual(createPointReviewer([{ id: 'fengyayuan', longitude: 116.324476,
     latitude: 40.076664 }])(result.route), []);
+});
+
+test('routes through a mapped right-turn slip lane when it beats the signalized turn', () => {
+  const start = node(501, 116);
+  const split = node(502, 116.001);
+  const intersection = node(503, 116.0016);
+  const bend = node(504, 116.00124, 39.99985);
+  const merge = node(505, 116.0016, 39.9995);
+  const end = node(506, 116.0016, 39.9985);
+  const oneWay = { oneway: 'yes', maxspeed: '40' };
+  const approach = way(510, [501, 502, 503], { ...oneWay, highway: 'primary' });
+  const receiving = way(511, [503, 505, 506], { ...oneWay, highway: 'secondary' });
+  const slip = way(512, [502, 504, 505], { ...oneWay, highway: 'primary_link', maxspeed: '20' });
+  const solve = (signal, connector, restrictions = []) => routeOnLocalRoads([
+    start, split, { ...intersection, tags: signal ? { highway: 'traffic_signals' } : {} },
+    bend, merge, end, approach, receiving, connector, ...restrictions,
+  ], [], point(start.longitude), point(end.longitude, end.latitude), options);
+  const followsSlip = result => result.route.coordinates.some(p => p.latitude === bend.latitude);
+  assert.equal(followsSlip(solve(false, slip)), false);
+  const withSignal = solve(true, slip);
+  assert.equal(followsSlip(withSignal), true);
+  assert.deepEqual(withSignal.junctions.find(j => j.connection)?.connection,
+    { direction: '走右转专用道', roadName: '' });
+  assert.equal(withSignal.trafficSignals.length, 0);
+  assert.equal(followsSlip(solve(true, { ...slip, tags: { ...slip.tags, access: 'private' } })), false);
+
+  const noTurn = { type: 'relation', tags: { type: 'restriction', restriction: 'no_right_turn' },
+    members: [{ type: 'way', ref: 510, role: 'from' }, { type: 'node', ref: 502, role: 'via' },
+      { type: 'way', ref: 512, role: 'to' }] };
+  assert.equal(followsSlip(solve(true, slip, [noTurn])), false);
+});
+
+test('reports a tagged exclusive right-turn lane on a shared road', () => {
+  const data = [
+    node(601, 116), node(602, 116.001), node(603, 116.001, 39.999),
+    way(610, [601, 602], { oneway: 'yes', lanes: '2', 'turn:lanes': 'through|right' }),
+    way(611, [602, 603], { oneway: 'yes' }),
+  ];
+  const result = routeOnLocalRoads(data, [], point(116), point(116.001, 39.999), options);
+  assert.equal(result.junctions[0].connection.direction, '走右转专用道');
+  assert.deepEqual(result.junctions[0].lanes.map(lane => lane.selected), [false, true]);
+});
+
+test('reports directional lane counts without guessing from a two-way total', () => {
+  const data = [
+    node(701, 116), node(702, 116.001), node(703, 116.002), node(704, 116.001, 40.001),
+    way(710, [701, 702], { lanes: '5', 'lanes:forward': '3', 'lanes:backward': '2' }),
+    way(711, [702, 703], { lanes: '4' }),
+    way(712, [702, 704]),
+  ];
+  const from = point(116), to = point(116.002);
+  const forward = routeOnLocalRoads(data, [], from, to, options);
+  const reverse = routeOnLocalRoads(data, [], to, from, options);
+  assert.deepEqual(forward.route.roadLaneCounts, [undefined, 3, undefined]);
+  assert.deepEqual(reverse.route.roadLaneCounts, [undefined, undefined, 2]);
+  assert.equal(forward.junctions[0].laneCount, 3);
+  assert.equal(forward.junctions[0].lanes, undefined);
+});
+
+test('preserves every mapped turn direction, lane order, and unknown markings', () => {
+  const result = routeOnLocalRoads([...nodes,
+    way(11, [1, 2], { oneway: 'yes', lanes: '10',
+      'turn:lanes': 'sharp_left;left|slight_left;through|through;slight_right|right;sharp_right|reverse|merge_to_left;slide_left|merge_to_right;slide_right|next_right|none|custom_value' }),
+    ...roads.slice(1),
+  ], [], origin, destination, options);
+  const lanes = result.junctions[0].lanes;
+  assert.deepEqual(lanes.map(lane => lane.directions), [
+    ['左后转', '左转'], ['偏左转', '直行'], ['直行', '偏右转'], ['右转', '右后转'], ['掉头'],
+    ['向左并道', '向左移'], ['向右并道', '向右移'], ['下个路口右转'], [], ['方向未知'],
+  ]);
+  assert.deepEqual(lanes.flatMap((lane, index) => lane.selected ? [index + 1] : []), [2, 3]);
+});
+
+test('distinguishes a marked slight right lane from the straight lanes', () => {
+  const data = [node(801, 116), node(802, 116.001), node(803, 116.003), node(804, 116.003, 39.99935),
+    way(810, [801, 802], { oneway: 'yes', 'turn:lanes': 'through|slight_right' }),
+    way(811, [802, 803]), way(812, [802, 804]),
+  ];
+  const result = routeOnLocalRoads(data, [], point(116), point(116.003, 39.99935), options);
+  assert.deepEqual(result.junctions[0].lanes.map(lane => lane.selected), [false, true]);
+});
+
+test('keeps marked merging lanes visible at a single continuation', () => {
+  const data = [...nodes.slice(0, 3),
+    way(11, [1, 2], { oneway: 'yes', 'turn:lanes': 'none|merge_to_left' }), roads[1],
+  ];
+  const result = routeOnLocalRoads(data, [], origin, destination, options);
+  assert.deepEqual(result.junctions[0].lanes, [
+    { directions: [], selected: false }, { directions: ['向左并道'], selected: false },
+  ]);
 });

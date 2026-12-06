@@ -1,17 +1,10 @@
 import Combine
 import Foundation
 
-enum EndpointField: Hashable { case origin, destination }
-
-struct SuggestionQuery: Equatable {
-    let field: EndpointField
-    let keyword: String
-}
-
 @MainActor
 final class PlaceSearchModel: ObservableObject {
     @Published private(set) var suggestions: [TencentPlaceSuggestion] = []
-    @Published private(set) var loadedQuery: SuggestionQuery?
+    @Published private(set) var loadedQuery: String?
     @Published private(set) var suggestionFailed = false
 
     private struct CacheKey: Hashable {
@@ -22,10 +15,10 @@ final class PlaceSearchModel: ObservableObject {
     private var lastSuggestionRequest: ContinuousClock.Instant?
     private var suggestionCache: [CacheKey: [TencentPlaceSuggestion]] = [:]
 
-    func load(_ query: SuggestionQuery?, key: String, debounce: Duration = .milliseconds(350),
+    func load(_ query: String?, key: String, debounce: Duration = .milliseconds(350),
               isCurrent: () -> Bool) async {
         guard let query else { return }
-        let cacheKey = CacheKey(keyword: query.keyword, apiKey: key)
+        let cacheKey = CacheKey(keyword: query, apiKey: key)
         guard !Task.isCancelled, isCurrent() else { return }
         if let cached = suggestionCache[cacheKey] {
             suggestions = cached
@@ -44,7 +37,7 @@ final class PlaceSearchModel: ObservableObject {
             try Task.checkCancellation()
             guard isCurrent() else { return }
             lastSuggestionRequest = clock.now
-            let places = try await TencentPlaceSuggestion.search(query.keyword, key: key)
+            let places = try await TencentPlaceSuggestion.search(query, key: key)
             try Task.checkCancellation()
             guard isCurrent() else { return }
             if !places.isEmpty {

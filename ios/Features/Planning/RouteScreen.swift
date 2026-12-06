@@ -3,14 +3,13 @@ import UIKit
 import UniformTypeIdentifiers
 
 struct RouteScreen: View {
+    private enum EndpointField { case origin, destination }
     private struct RecentDestination: Codable, Hashable {
         let name: String
         let point: CustomRoute.Point
     }
 
-    @FocusState private var focusedEndpoint: EndpointField?
-    @State private var originPlace: TencentPlaceSuggestion?
-    @State private var destinationPlace: TencentPlaceSuggestion?
+    @FocusState private var originFocused: Bool
     @StateObject private var placeSearch = PlaceSearchModel()
     @StateObject private var location = CurrentLocation()
     @StateObject private var mapSession = TencentMapSession()
@@ -106,11 +105,10 @@ struct RouteScreen: View {
             setManualOrigin(name)
             originCoordinate = point
         } else {
-            destinationPlace = nil
             destination = name
             destinationCoordinate = point
         }
-        focusedEndpoint = nil
+        originFocused = false
         error = nil
     }
 
@@ -123,15 +121,13 @@ struct RouteScreen: View {
              needsAddress(destination) ? destinationCoordinate : nil].compactMap { $0 })
     }
 
-    private var suggestionQuery: SuggestionQuery? {
-        guard result == nil, task == nil, !waitingToPlan, let field = focusedEndpoint else { return nil }
-        let value = field == .origin ? origin : destination
-        let selected = field == .origin ? originPlace : destinationPlace
-        let coordinate = field == .origin ? originCoordinate : destinationCoordinate
-        let keyword = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty, selected == nil, coordinate == nil, field != .origin || liveOriginFix == nil,
+    private var suggestionQuery: String? {
+        guard result == nil, task == nil, !waitingToPlan, originFocused,
+              originCoordinate == nil, liveOriginFix == nil else { return nil }
+        let keyword = origin.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty,
               keyword.range(of: Self.coordinatePattern, options: .regularExpression) == nil else { return nil }
-        return .init(field: field, keyword: keyword)
+        return keyword
     }
 
     private var canPlan: Bool {
@@ -178,39 +174,37 @@ struct RouteScreen: View {
                                     cameraMarkers: cameraMarkers,
                                     onPick: { point in
                                         guard task == nil, !waitingToPlan else { return }
-                                        focusedEndpoint = nil
+                                        originFocused = false
                                         pickedPoint = point
                                         showingMapPick = true
                                     })
                     .overlay(alignment: .bottom) {
-                        VStack(alignment: .trailing, spacing: 0) {
-                            Button(action: useCurrentOrigin) {
-                                Image(systemName: "location.fill")
-                                    .font(.title2)
-                                    .frame(width: 54, height: 54)
-                                    .background(Color(uiColor: .secondarySystemBackground), in: Circle())
+                        VStack(spacing: 8) {
+                            HStack(alignment: .bottom, spacing: 10) {
+                                homeNotice
+                                Spacer(minLength: 0)
+                                Button(action: useCurrentOrigin) {
+                                    Image(systemName: "location.fill").modifier(MapControlLayout())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("使用当前位置")
+                                .accessibilityIdentifier("useCurrentLocation")
+                                .disabled(task != nil || waitingToPlan)
                             }
-                            .accessibilityLabel("使用当前位置")
-                            .accessibilityIdentifier("useCurrentLocation")
-                            .disabled(task != nil || waitingToPlan)
-                            .padding(14)
+                            .padding(.horizontal, 14)
                             searchCard
                         }
                     }
-                    .overlay(alignment: .topTrailing) {
+                    .overlay(alignment: .topLeading) {
                         Button {
-                            focusedEndpoint = nil
+                            originFocused = false
                             showingSettings = true
                         } label: {
-                            Image(systemName: "gearshape")
-                                .font(.title2)
-                                .frame(width: 54, height: 54)
-                                .background(Color(uiColor: .secondarySystemBackground), in: Circle())
-                                .contentShape(Rectangle())
+                            Image(systemName: "gearshape").modifier(MapControlLayout())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("设置")
-                        .padding(16)
+                        .padding(14)
                     }
                     .toolbar(.hidden, for: .navigationBar)
             }
@@ -298,8 +292,7 @@ struct RouteScreen: View {
 
     private func useCurrentOrigin() {
         interactionStatus = nil
-        focusedEndpoint = nil
-        originPlace = nil
+        originFocused = false
         usingLiveOrigin = true
         originCoordinate = nil
         liveOriginFix = nil
@@ -317,43 +310,33 @@ struct RouteScreen: View {
     }
 
     private func setManualOrigin(_ text: String) {
-        originPlace = nil
         usingLiveOrigin = false
         originCoordinate = nil
         liveOriginFix = nil
         origin = text
     }
 
-    private func selectPlace(_ place: TencentPlaceSuggestion, for field: EndpointField) {
-        switch field {
-        case .origin:
-            setManualOrigin(place.title)
-            originPlace = place
-        case .destination:
-            destinationCoordinate = nil
-            destination = place.title
-            destinationPlace = place
-        }
-        focusedEndpoint = nil
-        error = nil
+    private func selectOrigin(_ place: TencentPlaceSuggestion) {
+        guard let point = place.point else { return }
+        setEndpoint(.origin, name: place.title, point: point)
     }
 
     @ViewBuilder
-    private func suggestionList(for query: SuggestionQuery) -> some View {
+    private func suggestionList(for query: String) -> some View {
         if placeSearch.loadedQuery != query {
             ProgressView("正在查询腾讯地点…").font(.footnote)
         } else if placeSearch.suggestions.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(placeSearch.suggestionFailed ? "暂时无法获取腾讯地点建议" : "未找到匹配地点")
                     .font(.footnote).foregroundStyle(.secondary)
-                Button("使用输入地址") { focusedEndpoint = nil }.font(.footnote)
+                Button("使用输入地址") { originFocused = false }.font(.footnote)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(placeSearch.suggestions) { place in
-                        Button { selectPlace(place, for: query.field) } label: {
+                        Button { selectOrigin(place) } label: {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(place.title).foregroundStyle(.primary)
                                 if let address = place.address, !address.isEmpty {
@@ -368,7 +351,7 @@ struct RouteScreen: View {
                         .accessibilityIdentifier("tencentPlaceSuggestion")
                         Divider()
                     }
-                    Button("使用输入地址") { focusedEndpoint = nil }
+                    Button("使用输入地址") { originFocused = false }
                         .frame(minHeight: 44)
                 }
             }
@@ -377,15 +360,74 @@ struct RouteScreen: View {
         }
     }
 
+    @ViewBuilder
+    private var homeShortcuts: some View {
+        Button(action: showFavorites) {
+            Label("常用路线", systemImage: "star").frame(minHeight: 44)
+        }
+        Button { presentDestinationSearch(initialText: "", autofocus: false) } label: {
+            Label("最近目的地", systemImage: "clock.arrow.circlepath").frame(minHeight: 44)
+        }
+        if mapConsent && mapSession.status == .ready {
+            Text("长按地图选点").foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private var homeNotice: some View {
+        if suggestionQuery == nil && task == nil && !waitingToPlan,
+           error != nil || (usingLiveOrigin && location.isLocating && liveOriginFix == nil) ||
+           location.message != nil || interactionStatus != nil || (cameraMarkerLoadFailed && cameraMarkers.isEmpty) ||
+           cameraRefreshTask != nil || cameraRefreshStatus != nil {
+            VStack(alignment: .leading, spacing: 5) {
+                if let error {
+                    Label(error, systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.red)
+                    if error.contains("终点距本地可接入道路") || error.contains("终点附近缺少可接入道路") {
+                        Button("搜索停车场或入口") {
+                            presentDestinationSearch(initialText: destination + " 停车场")
+                        }
+                    }
+                } else if usingLiveOrigin, location.isLocating, liveOriginFix == nil {
+                    ProgressView("正在获取位置…")
+                } else if let message = location.message {
+                    Text(message)
+                    if usingLiveOrigin, location.hasLocationAccess, !location.hasPreciseLocation {
+                        Button("本次使用精确位置") { location.requestPreciseLocation() }
+                    }
+                    if location.canOpenSettings {
+                        Button("打开定位设置") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                        }
+                    }
+                } else if let interactionStatus {
+                    Label(interactionStatus, systemImage: "info.circle")
+                } else if cameraMarkerLoadFailed && cameraMarkers.isEmpty {
+                    Label("无法读取地图避让点位", systemImage: "exclamationmark.circle")
+                } else if cameraRefreshTask != nil {
+                    ProgressView("正在更新避让点位…")
+                } else if let cameraRefreshStatus {
+                    Text(cameraRefreshStatus.components(separatedBy: "\n")[0])
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(10)
+            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
     private var searchCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 14) {
-                VStack(spacing: 10) {
+                VStack(spacing: 0) {
                     HStack(spacing: 10) {
                         Image(systemName: "circle.inset.filled").foregroundStyle(NavigationPalette.accent)
                             .accessibilityHidden(true)
                         TextField("起点", text: Binding(get: { origin }, set: setManualOrigin))
-                            .focused($focusedEndpoint, equals: .origin)
+                            .frame(minHeight: 44)
+                            .focused($originFocused)
                             .accessibilityIdentifier("origin")
                     }
                     Divider()
@@ -406,7 +448,6 @@ struct RouteScreen: View {
                         if !destination.isEmpty {
                             Button {
                                 destination = ""
-                                destinationPlace = nil
                                 destinationCoordinate = nil
                                 error = nil
                                 openDestinationSearch()
@@ -420,87 +461,40 @@ struct RouteScreen: View {
                         }
                     }
                 }
-                .font(.title3)
+                .font(.body)
                 Button("交换起终点", systemImage: "arrow.up.arrow.down") {
                     let previous = origin
                     let previousCoordinate = originCoordinate ?? liveOriginFix?.point
                     let nextCoordinate = destinationCoordinate
-                    let previousPlace = originPlace
-                    let nextPlace = destinationPlace
                     setManualOrigin(destination)
-                    originPlace = nextPlace
                     originCoordinate = nextCoordinate
                     destination = previous
                     destinationCoordinate = previousCoordinate
-                    destinationPlace = previousPlace
-                    focusedEndpoint = nil
+                    originFocused = false
                 }
                 .labelStyle(.iconOnly)
                 .font(.title2.weight(.semibold))
                 .frame(minWidth: 52, minHeight: 52)
-                .background(NavigationPalette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 12))
+                .background(NavigationPalette.controlFill, in: RoundedRectangle(cornerRadius: 12))
+                .contentShape(Rectangle())
             }
             .disabled(waitingToPlan || task != nil)
-            .padding(12)
-            .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 15))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
+            .background(NavigationPalette.controlFill, in: RoundedRectangle(cornerRadius: 15))
             .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Color(uiColor: .separator)) }
             if let suggestionQuery {
                 suggestionList(for: suggestionQuery)
                     .frame(height: 158, alignment: .topLeading)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if suggestionQuery == nil && task == nil && !waitingToPlan {
-                HStack {
-                    Button(action: showFavorites) {
-                        Label("常用路线", systemImage: "star")
-                            .frame(minHeight: 44)
-                    }
-                    if !recentDestinations.isEmpty {
-                        Button { presentDestinationSearch(initialText: "") } label: {
-                            Label("最近目的地", systemImage: "clock.arrow.circlepath")
-                                .frame(minHeight: 44)
-                        }
-                    }
-                    Spacer()
-                    if mapConsent && mapSession.status == .ready {
-                        Text("长按地图选点").foregroundStyle(.secondary)
-                    }
+            if suggestionQuery == nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { homeShortcuts }
+                    VStack(alignment: .leading, spacing: 0) { homeShortcuts }
                 }
-                .font(.footnote)
-            }
-            if !waitingToPlan && task == nil && usingLiveOrigin && location.isLocating && liveOriginFix == nil {
-                ProgressView("正在获取位置…").font(.footnote)
-            } else if let message = location.message {
-                Text(message).font(.footnote).foregroundStyle(.secondary)
-                if usingLiveOrigin, location.hasLocationAccess, !location.hasPreciseLocation {
-                    Button("本次使用精确位置") { location.requestPreciseLocation() }.font(.footnote)
-                }
-                if location.canOpenSettings {
-                    Button("打开定位设置") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                    }.font(.footnote)
-                }
-            }
-            if cameraMarkerLoadFailed && cameraMarkers.isEmpty {
-                Text("无法读取地图避让点位").font(.footnote).foregroundStyle(.secondary)
-            }
-            if cameraRefreshTask != nil {
-                ProgressView("正在加载避让点位…").font(.footnote)
-            } else if let cameraRefreshStatus {
-                Text(cameraRefreshStatus.components(separatedBy: "\n")[0])
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            if let interactionStatus {
-                Text(interactionStatus).font(.footnote).foregroundStyle(.secondary)
-            }
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(.red)
-                if error.contains("终点距本地可接入道路") || error.contains("终点附近缺少可接入道路") {
-                    Button("搜索停车场或入口", systemImage: "magnifyingglass") {
-                        presentDestinationSearch(initialText: destination + " 停车场")
-                    }
-                    .font(.subheadline)
-                }
+                .font(.footnote.weight(.medium))
+                .disabled(task != nil || waitingToPlan)
             }
             if task != nil || waitingToPlan {
                 HStack {
@@ -521,10 +515,12 @@ struct RouteScreen: View {
                         Text("规划避让路线")
                             .font(.title3.weight(.semibold))
                             .foregroundStyle(canPlan ? NavigationPalette.onAccent : Color.secondary)
-                            .frame(maxWidth: .infinity)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(canPlan ? NavigationPalette.accent : NavigationPalette.controlFill,
+                                        in: RoundedRectangle(cornerRadius: 14))
+                            .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("planRoute")
                 }
                 .disabled(!canPlan)
@@ -532,7 +528,7 @@ struct RouteScreen: View {
         }
         .padding(16)
         .tint(NavigationPalette.accent)
-        .modifier(MapBottomCard())
+        .modifier(MapBottomControlsLayout())
     }
 
     private func showFavorites() {
@@ -560,7 +556,7 @@ struct RouteScreen: View {
     }
 
     private var favoriteRoutesSheet: some View {
-        NavigationStack {
+        AppSheet(title: "常用路线", closeTitle: "完成", onClose: { showingFavorites = false }) {
             List {
                 if favorites.isEmpty {
                     ContentUnavailableView("暂无常用路线", systemImage: "star",
@@ -568,11 +564,26 @@ struct RouteScreen: View {
                 }
                 ForEach(favorites) { favorite in
                     Button { openFavorite(favorite) } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(favorite.route.route.originName + " → " + favorite.route.route.destinationName)
-                            Text("保存于 " + favorite.savedAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.footnote).foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                                .foregroundStyle(NavigationPalette.accent)
+                                .frame(width: 36, height: 36)
+                                .background(NavigationPalette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(favorite.route.route.destinationName).font(.headline)
+                                Text("从 \(favorite.route.route.originName) 出发")
+                                Text("\((favorite.route.distanceMeters / 1_000).formatted(.number.precision(.fractionLength(1)))) 公里 · \(favorite.savedAt.formatted(date: .abbreviated, time: .omitted))")
+                                .foregroundStyle(.secondary)
+                            }
+                            .font(.footnote)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
+                        .foregroundStyle(.primary)
+                        .padding(.vertical, 5)
+                        .contentShape(Rectangle())
                     }
                 }
                 .onDelete { offsets in
@@ -586,12 +597,7 @@ struct RouteScreen: View {
                     }
                 }
             }
-            .navigationTitle("常用路线")
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { showingFavorites = false }
-                }
-            }
+            .listStyle(.insetGrouped)
         }
     }
 
@@ -613,120 +619,121 @@ struct RouteScreen: View {
         presentDestinationSearch(initialText: destination)
     }
 
-    private func presentDestinationSearch(initialText: String) {
-        focusedEndpoint = nil
+    private func presentDestinationSearch(initialText: String, autofocus: Bool = true) {
+        originFocused = false
         interactionStatus = nil
-        historySearchFocused = true
+        historySearchFocused = autofocus
         historySearchText = initialText
         showingRecentDestinations = true
     }
 
-    private var historySearchQuery: SuggestionQuery? {
+    private var historySearchQuery: String? {
         let keyword = historySearchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !keyword.isEmpty,
               keyword.range(of: Self.coordinatePattern, options: .regularExpression) == nil else { return nil }
-        return .init(field: .destination, keyword: keyword)
+        return keyword
     }
 
     private var recentDestinationSheet: some View {
         let keyword = historySearchText.trimmingCharacters(in: .whitespacesAndNewlines)
         let history = recentDestinations.filter { keyword.isEmpty || $0.name.localizedStandardContains(keyword) }
         let query = historySearchQuery
-        return VStack(spacing: 12) {
-            HStack(spacing: 10) {
-                Button { showingRecentDestinations = false } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 44, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("返回")
-                DestinationSearchInput(text: $historySearchText, requestsFocus: historySearchFocused) {
-                    searchFromHistory(historySearchText.trimmingCharacters(in: .whitespacesAndNewlines))
+        return AppSheet(title: "搜索目的地", closeTitle: "返回", onClose: { showingRecentDestinations = false }) {
+            VStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    DestinationSearchInput(text: $historySearchText, requestsFocus: historySearchFocused) {
+                        searchFromHistory(historySearchText.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
+                    .frame(minHeight: 44)
+                    Button { searchFromHistory(keyword) } label: {
+                        Text("搜索").fontWeight(.semibold)
+                            .foregroundStyle(keyword.isEmpty ? Color.secondary : NavigationPalette.onAccent)
+                            .frame(minWidth: 44, minHeight: 36)
+                            .padding(.horizontal, 6)
+                            .background(keyword.isEmpty ? Color.clear : NavigationPalette.accent,
+                                        in: RoundedRectangle(cornerRadius: 10))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(keyword.isEmpty)
                 }
                 .padding(.horizontal, 12)
-                .frame(height: 44)
-                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
-                Button("搜索") { searchFromHistory(keyword) }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
-                    .disabled(keyword.isEmpty)
-            }
-            .padding(8)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
-            .fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    if query == nil {
-                        Text("最近目的地")
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color(uiColor: .separator)) }
+                .fixedSize(horizontal: false, vertical: true)
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        Text(query == nil ? "最近目的地" : "搜索结果")
                             .font(.headline)
                             .accessibilityAddTraits(.isHeader)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
-                    }
-                    if let query {
-                        if historySearch.loadedQuery != query {
-                            ProgressView("正在搜索…").font(.footnote).padding(12)
-                        } else if historySearch.suggestions.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(historySearch.suggestionFailed ? "地点联想暂不可用" : "未找到匹配地点")
-                                    .font(.headline)
-                                Text("可补充区县、道路门牌，或搜索附近的入口、停车场。")
-                                    .font(.footnote).foregroundStyle(.secondary)
-                                if mapConsent && mapSession.status == .ready {
-                                    Button("返回地图长按选点", systemImage: "mappin.and.ellipse") {
-                                        showingRecentDestinations = false
+                        if let query {
+                            if historySearch.loadedQuery != query {
+                                ProgressView("正在搜索…").font(.footnote).padding(12)
+                            } else if historySearch.suggestions.isEmpty {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(historySearch.suggestionFailed ? "地点联想暂不可用" : "未找到匹配地点")
+                                        .font(.headline)
+                                    Text("可补充区县、道路门牌，或搜索附近的入口、停车场。")
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                    if mapConsent && mapSession.status == .ready {
+                                        Button("返回地图长按选点", systemImage: "mappin.and.ellipse") {
+                                            showingRecentDestinations = false
+                                        }
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                            } else {
+                                ForEach(historySearch.suggestions) { place in
+                                    if let point = place.point {
+                                        destinationHistoryRow(name: place.title, detail: place.address, point: point)
                                     }
                                 }
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                        } else {
-                            ForEach(historySearch.suggestions) { place in
-                                if let point = place.point {
-                                    destinationHistoryRow(name: place.title, detail: place.address, point: point)
+                            if historySearch.loadedQuery != query || historySearch.suggestions.isEmpty {
+                                ForEach(history.prefix(4), id: \.self) { place in
+                                    destinationHistoryRow(name: place.name, detail: "最近使用", point: place.point)
                                 }
                             }
-                        }
-                        if historySearch.loadedQuery != query || historySearch.suggestions.isEmpty {
-                            ForEach(history.prefix(4), id: \.self) { place in
-                                destinationHistoryRow(name: place.name, detail: "最近使用", point: place.point)
+                            if historySearch.loadedQuery == query {
+                                Button("使用输入地址") { useHistorySearchAddress(query) }
+                                    .frame(minHeight: 48)
+                            }
+                        } else if history.isEmpty {
+                            Text(keyword.isEmpty ? "暂无最近目的地" : "没有匹配的历史目的地")
+                                .foregroundStyle(.secondary).padding()
+                        } else {
+                            ForEach(history, id: \.self) { place in
+                                destinationHistoryRow(name: place.name, point: place.point)
+                            }
+                            if keyword.isEmpty {
+                                Button("清空最近目的地", role: .destructive) { recentDestinationData = Data() }
+                                    .frame(minHeight: 48)
                             }
                         }
-                        if historySearch.loadedQuery == query {
-                            Button("使用输入地址") { useHistorySearchAddress(query.keyword) }
-                                .frame(minHeight: 48)
-                        }
-                    } else if history.isEmpty {
-                        Text(keyword.isEmpty ? "暂无最近目的地" : "没有匹配的历史目的地")
-                            .foregroundStyle(.secondary).padding()
-                    } else {
-                        ForEach(history, id: \.self) { place in
-                            destinationHistoryRow(name: place.name, point: place.point)
-                        }
-                        if keyword.isEmpty {
-                            Button("清空最近目的地", role: .destructive) { recentDestinationData = Data() }
-                                .frame(minHeight: 48)
-                        }
                     }
+                    .frame(maxWidth: .infinity)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
                 }
-                .frame(maxWidth: .infinity)
-                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                .scrollDismissesKeyboard(.interactively)
+                .defaultScrollAnchor(.top)
             }
-            .scrollDismissesKeyboard(.interactively)
-            .defaultScrollAnchor(.top)
+            .padding(12)
+            .background(Color(uiColor: .systemGroupedBackground))
         }
-        .padding(12)
-        .background(Color(uiColor: .systemGroupedBackground))
-        .tint(NavigationPalette.accent)
         .task(id: HistorySuggestionRequest(query: query, retry: historySearchRetry)) {
             await historySearch.load(query, key: tencentServiceKey) { query == historySearchQuery }
         }
     }
 
     private struct HistorySuggestionRequest: Equatable {
-        let query: SuggestionQuery?
+        let query: String?
         let retry: Int
     }
 
@@ -741,7 +748,6 @@ struct RouteScreen: View {
     }
 
     private func useHistorySearchAddress(_ address: String) {
-        destinationPlace = nil
         destinationCoordinate = nil
         destination = address
         interactionStatus = "已保留输入的目的地地址"
@@ -779,7 +785,6 @@ struct RouteScreen: View {
                         Image(systemName: "arrow.turn.up.right")
                             .font(.subheadline.weight(.semibold))
                             .frame(width: 30, height: 30)
-                            .background(NavigationPalette.accent.opacity(0.12), in: Circle())
                         Text("到这去").font(.caption2)
                     }
                     .frame(minWidth: 54, minHeight: 54)
@@ -802,9 +807,9 @@ struct RouteScreen: View {
     }
 
     private var settings: some View {
-        NavigationStack {
+        AppSheet(title: "设置", closeTitle: "完成", onClose: { showingSettings = false }) {
             Form {
-                Section("权限与导航") {
+                Section("定位与导航") {
                     LabeledContent("位置", value: locationPermissionLabel)
                     if location.authorization == .notDetermined {
                         Button("允许使用位置", systemImage: "location") { location.requestLocationAccess() }
@@ -835,22 +840,11 @@ struct RouteScreen: View {
                     Label("已内置北京全境离线路网", systemImage: "map")
                         .font(.footnote).foregroundStyle(.secondary)
                     if updateTask != nil {
-                        ProgressView("正在下载数据…")
-                        Button("取消更新", role: .cancel) { updateTask?.cancel() }
+                        ProgressView("正在下载周边路网…")
+                        Button("取消路网下载", role: .cancel) { updateTask?.cancel() }
                     } else {
-                        Button("下载起终点周边路网", systemImage: "arrow.down.circle") {
-                            updateRoadData()
-                        }
-                        .disabled(task != nil || location.isLocating)
-                    }
-                    if cameraRefreshTask != nil {
-                        ProgressView("正在更新违章点位…")
-                        Button("取消点位更新", role: .cancel) { cameraRefreshTask?.cancel() }
-                    } else {
-                        Button("更新违章点位", systemImage: "arrow.clockwise") { refreshCameraData() }
-                    }
-                    if let cameraRefreshStatus {
-                        Text(cameraRefreshStatus).font(.footnote).foregroundStyle(.secondary)
+                        Button("下载起终点周边路网", systemImage: "arrow.down.circle", action: updateRoadData)
+                            .disabled(task != nil || location.isLocating)
                     }
                     if let updateStatus {
                         Text(updateStatus).font(.footnote).foregroundStyle(.secondary)
@@ -858,6 +852,17 @@ struct RouteScreen: View {
                     Link("路网 © OpenStreetMap 贡献者",
                          destination: URL(string: "https://www.openstreetmap.org/copyright")!)
                         .font(.footnote)
+                }
+                Section("避让点位") {
+                    if cameraRefreshTask != nil {
+                        ProgressView("正在更新避让点位…")
+                        Button("取消点位更新", role: .cancel) { cameraRefreshTask?.cancel() }
+                    } else {
+                        Button("更新避让点位", systemImage: "arrow.clockwise", action: refreshCameraData)
+                    }
+                    if let cameraRefreshStatus {
+                        Text(cameraRefreshStatus).font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 Section("路线文件") {
                     Button("导入路线 JSON", systemImage: "square.and.arrow.down") {
@@ -868,13 +873,6 @@ struct RouteScreen: View {
                     if let importError {
                         Text(importError).font(.footnote).foregroundStyle(.red)
                     }
-                }
-            }
-            .navigationTitle("设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { showingSettings = false }
                 }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json], onCompletion: importRoute)
@@ -931,8 +929,8 @@ struct RouteScreen: View {
             return
         }
         let start = (usingLiveOrigin ? currentOriginFix?.originText : nil)
-            ?? originCoordinate?.routeInput ?? originPlace?.point?.routeInput ?? origin
-        let end = destinationCoordinate?.routeInput ?? destinationPlace?.point?.routeInput ?? destination
+            ?? originCoordinate?.routeInput ?? origin
+        let end = destinationCoordinate?.routeInput ?? destination
         updateStatus = nil
         updateTask = Task {
             defer { updateTask = nil }
@@ -950,7 +948,7 @@ struct RouteScreen: View {
 
     private func plan() {
         interactionStatus = nil
-        focusedEndpoint = nil
+        originFocused = false
         if usingLiveOrigin {
             guard let fix = currentOriginFix else {
                 error = nil
@@ -965,11 +963,11 @@ struct RouteScreen: View {
     }
 
     private func plan(from fix: CurrentLocation.Fix?) {
-        let originName = fix != nil ? "当前位置" : (originCoordinate != nil ? origin : originPlace?.title)
-        requestRoute(from: fix?.originText ?? originCoordinate?.routeInput ?? originPlace?.point?.routeInput ?? origin,
-                     to: destinationCoordinate?.routeInput ?? destinationPlace?.point?.routeInput ?? destination,
+        let originName = fix != nil ? "当前位置" : (originCoordinate != nil ? origin : nil)
+        requestRoute(from: fix?.originText ?? originCoordinate?.routeInput ?? origin,
+                     to: destinationCoordinate?.routeInput ?? destination,
                      originMotion: fix?.motion, originName: originName,
-                     destinationName: destinationCoordinate != nil ? destination : destinationPlace?.title,
+                     destinationName: destinationCoordinate != nil ? destination : nil,
                      liveOrigin: fix?.point)
     }
 

@@ -4,7 +4,7 @@ import CoreLocation
 
 struct RouteOverview: View {
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let result: RouteResult
     let alternatives: [RouteResult]
     let selectedIndex: Int
@@ -37,7 +37,6 @@ struct RouteOverview: View {
     @State private var recenterCamera = 0
     @AppStorage(NavigationVoice.enabledKey) private var voice = true
     @State private var simulationGuidance = ManeuverSpeech()
-    @AppStorage(NavigationVoice.preferenceKey) private var voiceIdentifier = ""
     @AppStorage(NavigationVoice.rateKey) private var voiceRate = NavigationVoice.normalRate
     @State private var showingVoiceSettings = false
     @State private var speech = NavigationVoice.makeSynthesizer()
@@ -241,23 +240,11 @@ struct RouteOverview: View {
                             followsLocation: driving && !showsOverview && !browsingMap,
                             headingUp: driving && !showsOverview, showsTraffic: showTraffic,
                             recenterToken: recenterCamera, guidanceMarkers: guidanceMarkers, cameraMarkers: cameraMarkers, traffic: visibleTraffic,
+                            showsFenceWarning: !driving,
                             onCameraGesture: {
                                 guard driving, !showsOverview else { return }
                                 browsingMap = true
                             })
-            .overlay(alignment: .bottomTrailing) {
-                if driving { cameraControls }
-            }
-            .overlay(alignment: .topLeading) {
-                if driving, !rerouting, !showsOverview, let progress, progress < track.length {
-                    junctionGuidance(at: progress, within: 220)
-                        .padding(.horizontal, 12)
-                        .padding(.top, 3)
-                }
-            }
-            .overlay(alignment: .bottomLeading) {
-                if driving { navigationNotice }
-            }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if driving {
                     maneuverCard
@@ -339,15 +326,8 @@ struct RouteOverview: View {
         }
         .sheet(isPresented: $showingRouteDetails) { routeDetailsSheet }
         .sheet(isPresented: $showingVoiceSettings) {
-            NavigationStack {
+            AppSheet(title: "导航语音", closeTitle: "完成", onClose: { showingVoiceSettings = false }) {
                 Form { NavigationVoiceSettings() }
-                    .navigationTitle("导航语音")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("完成") { showingVoiceSettings = false }
-                        }
-                    }
             }
         }
         .onChange(of: voice) { _, enabled in
@@ -426,7 +406,7 @@ struct RouteOverview: View {
         case "左后转": return "arrow.down.left"
         case "右后转": return "arrow.down.right"
         case "左转": return "arrow.turn.up.left"
-        case "右转": return "arrow.turn.up.right"
+        case "右转", "走右转专用道": return "arrow.turn.up.right"
         default: return "signpost.right.fill"
         }
     }
@@ -472,49 +452,14 @@ struct RouteOverview: View {
                 drivingGuidance
             }
         } guidance: {
-            if !driving, !rerouting, let progress, progress < track.length {
-                junctionGuidance(at: progress, within: 350)
-            }
-        }
-    }
-
-    private var cameraControls: some View {
-        let needsResume = showsOverview || browsingMap
-        return VStack(spacing: 0) {
-            if !needsResume {
-                Button { showsOverview = true } label: {
-                    Label("全览", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                        .labelStyle(.iconOnly)
-                        .frame(minWidth: 56, minHeight: 46)
-                }
-                .accessibilityLabel("全程概览")
-                Divider().frame(width: 30)
-            }
-            Button {
-                showsOverview = false
-                browsingMap = false
-                recenterCamera += 1
-            } label: {
-                if needsResume {
-                    Label("继续导航", systemImage: "location.fill")
-                        .font(.headline)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 46)
+            if !rerouting, let progress, progress < track.length {
+                if driving {
+                    drivingLanes(at: progress)
                 } else {
-                    Label("车头朝上", systemImage: "location.north.line.fill")
-                        .labelStyle(.iconOnly)
-                        .frame(minWidth: 56, minHeight: 46)
+                    junctionGuidance(at: progress, within: 350)
                 }
             }
-            .accessibilityIdentifier("resumeNavigationCamera")
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(NavigationPalette.accent)
-        .font(.title3.weight(.semibold))
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 17))
-        .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
-        .padding(12)
-        .padding(.bottom, 16)
     }
 
     private var speedBadge: some View {
@@ -540,32 +485,6 @@ struct RouteOverview: View {
         .allowsHitTesting(false)
     }
 
-    @ViewBuilder
-    private var navigationNotice: some View {
-        if rerouteError != nil || returnNeedsLocation ||
-           (live && navigation.state == .offRoute && liveFix != nil && !rerouting) {
-            VStack(alignment: .leading, spacing: 6) {
-                if let rerouteError {
-                    Text(rerouteError).font(.footnote).foregroundStyle(.red)
-                }
-                if returnNeedsLocation {
-                    returnLocationPrompt
-                } else if live, navigation.state == .offRoute, let fix = liveFix, !rerouting {
-                    Button("从当前位置重新规划") {
-                        NavigationVoice.stop(speech)
-                        onReroute(fix)
-                    }
-                    .buttonStyle(.bordered)
-                }
-            }
-            .padding(10)
-            .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12))
-            .padding(.leading, 12)
-            .padding(.trailing, 145)
-            .padding(.bottom, 18)
-        }
-    }
-
     private var navigationFooter: some View {
         VStack(spacing: 9) {
             if typeSize.isAccessibilitySize {
@@ -576,8 +495,7 @@ struct RouteOverview: View {
                     exitNavigation()
                 } label: {
                     Image(systemName: "xmark")
-                        .frame(width: 44, height: 44)
-                        .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+                        .modifier(MapControlLayout())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("退出导航")
@@ -598,13 +516,17 @@ struct RouteOverview: View {
         .padding(.horizontal, 13)
         .padding(.vertical, 10)
         .tint(NavigationPalette.accent)
-        .modifier(MapBottomCard())
+        .modifier(MapBottomControlsLayout())
     }
 
     @ViewBuilder
     private var returnControl: some View {
         if let onReturn {
             Button {
+                if returnNeedsLocation {
+                    returnNeedsLocation = false
+                    return
+                }
                 if live && liveFix == nil {
                     returnNeedsLocation = true
                     waitForNavigationFix()
@@ -615,24 +537,14 @@ struct RouteOverview: View {
                 NavigationVoice.stop(speech)
                 onReturn(liveFix)
             } label: {
-                Image(systemName: "arrow.uturn.backward")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+                Image(systemName: returnNeedsLocation ? "xmark" : "arrow.uturn.backward")
+                    .modifier(MapControlLayout())
             }
             .buttonStyle(.plain)
-            .disabled(rerouting || returnNeedsLocation)
-            .accessibilityLabel("一键返航")
+            .disabled(rerouting)
+            .accessibilityLabel(returnNeedsLocation ? "取消等待定位返航" : "一键返航")
             .accessibilityIdentifier("returnToOrigin")
         }
-    }
-
-    private var returnLocationPrompt: some View {
-        HStack {
-            Text("等待精确定位后规划返航。").foregroundStyle(.secondary)
-            Button("取消返航", role: .cancel) { returnNeedsLocation = false }
-        }
-        .font(.footnote)
     }
 
     private var tripEstimate: some View {
@@ -698,7 +610,7 @@ struct RouteOverview: View {
                 running = true
             }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.borderless)
         .controlSize(.large)
         .disabled(rerouting || !result.isVerifiedLocalRoute)
     }
@@ -728,7 +640,14 @@ struct RouteOverview: View {
                                     .font(.subheadline)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                            .background(selectedIndex == index ? NavigationPalette.accent.opacity(0.14) : Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                            .foregroundStyle(selectedIndex == index ? NavigationPalette.accent : Color.primary)
+                            .background {
+                                RoundedRectangle(cornerRadius: 12).fill(NavigationPalette.controlFill)
+                                if selectedIndex == index {
+                                    RoundedRectangle(cornerRadius: 12).fill(NavigationPalette.accent.opacity(0.14))
+                                }
+                            }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("routeOption\(index)")
@@ -777,7 +696,7 @@ struct RouteOverview: View {
         }
         .padding(16)
         .tint(NavigationPalette.accent)
-        .modifier(MapBottomCard())
+        .modifier(MapBottomControlsLayout())
     }
 
     private var startNavigationButton: some View {
@@ -793,15 +712,19 @@ struct RouteOverview: View {
         } label: {
             Label("开始导航", systemImage: "location.fill")
                 .font(.headline)
-                .foregroundStyle(rerouting ? Color.secondary : NavigationPalette.onAccent)
+                .foregroundStyle(rerouting || !result.isVerifiedLocalRoute ? Color.secondary : NavigationPalette.onAccent)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(rerouting || !result.isVerifiedLocalRoute ? NavigationPalette.controlFill : NavigationPalette.accent,
+                            in: RoundedRectangle(cornerRadius: 12))
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
+        .buttonStyle(.plain)
         .disabled(rerouting || !result.isVerifiedLocalRoute)
     }
 
     private var routeDetailsSheet: some View {
-        NavigationStack {
+        AppSheet(title: "路线详情", closeTitle: "完成", onClose: { showingRouteDetails = false }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if let notice = result.originGapNotice {
@@ -816,14 +739,34 @@ struct RouteOverview: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .navigationTitle("路线详情")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { showingRouteDetails = false }
+
+        }
+    }
+
+    @ViewBuilder
+    private func drivingLanes(at progress: Double) -> some View {
+        let currentCount = result.roadSection(at: progress, distances: track.distances)?.laneCount
+        let next = result.junctions?.first {
+            let remaining = $0.distance - progress
+            return $0.isRelevant && remaining > 0 && remaining <= 250
+        }
+        VStack(alignment: .leading, spacing: 6) {
+            Text(currentCount.map { "当前道路 · 同向 \($0) 车道" } ?? "当前道路 · 同向车道数未标注")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("currentLaneCount")
+            if let next {
+                if let lanes = next.lanes, !lanes.isEmpty {
+                    laneGuidance(lanes, remaining: next.distance - progress)
+                } else {
+                    let count = next.laneCount.map { "同向 \($0) 车道" } ?? "车道数未标注"
+                    Text("前方路口 · \(count) · 推荐车道未标注")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -887,54 +830,120 @@ struct RouteOverview: View {
                     .foregroundStyle(.secondary)
                 }
             }
-            .padding(driving ? 9 : 0)
-            .foregroundStyle(.primary)
-            .environment(\.colorScheme, driving ? .dark : colorScheme)
-            .background {
-                if driving {
-                    RoundedRectangle(cornerRadius: 12).fill(NavigationPalette.ink)
-                }
-            }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private func laneGuidance(_ lanes: [RouteResult.Junction.Lane], remaining: Double) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("前方 \(Int(ceil(remaining))) 米 · 推荐车道")
-                .font(.footnote.weight(.semibold))
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 3) {
-                    ForEach(Array(lanes.enumerated()), id: \.offset) { index, lane in
-                        HStack(spacing: 2) {
-                            if lane.directions.isEmpty {
-                                Image(systemName: "minus")
-                            } else {
-                                ForEach(lane.directions, id: \.self) { direction in
-                                    Image(systemName: turnSymbol(direction))
-                                }
-                            }
-                        }
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(lane.selected ? (driving ? NavigationPalette.ink : NavigationPalette.onAccent) : .secondary)
-                        .frame(minWidth: 28, minHeight: 30)
-                        .padding(.horizontal, 3)
-                        .background(lane.selected ? (driving ? NavigationPalette.guidanceAccent : NavigationPalette.accent)
-                                    : Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
-                        .accessibilityLabel("左起第 \(index + 1) 车道，\(lane.directions.isEmpty ? "方向未标注" : lane.directions.joined(separator: "、"))")
-                        .accessibilityAddTraits(lane.selected ? .isSelected : [])
-                    }
+        let recommended = lanes.indices.filter { lanes[$0].selected }.map { String($0 + 1) }
+        let recommendation = recommended.isEmpty ? "推荐车道未标注"
+            : "走左起第 \(recommended.joined(separator: "、")) 车道"
+        return VStack(alignment: .leading, spacing: 5) {
+            Text("前方 \(Int(ceil(remaining))) 米 · 同向 \(lanes.count) 车道")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(.secondary)
+            Text(recommendation)
+                .font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("recommendedLaneNumbers")
+            if driving && scenePhase == .active && !reduceMotion && !recommended.isEmpty {
+                TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { context in
+                    let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
+                    laneStrip(lanes, pulse: (1 - cos(2 * .pi * phase)) / 2)
                 }
-                Text("推荐左起第 \(lanes.indices.filter { lanes[$0].selected }.map { String($0 + 1) }.joined(separator: "、")) 车道")
-                    .font(.footnote.bold())
+            } else {
+                laneStrip(lanes, pulse: 0)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("laneGuidance")
     }
 
+    private func laneStrip(_ lanes: [RouteResult.Junction.Lane], pulse: Double) -> some View {
+        HStack(spacing: 1) {
+            ForEach(Array(lanes.enumerated()), id: \.offset) { index, lane in
+                VStack(spacing: 3) {
+                    HStack(spacing: 1) {
+                        if lane.directions.isEmpty {
+                            Image(systemName: "minus")
+                                .font(.footnote.weight(.semibold))
+                        } else {
+                            ForEach(lane.directions, id: \.self) { direction in
+                                Image(systemName: turnSymbol(direction))
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxWidth: 19, maxHeight: 21)
+                            }
+                        }
+                    }
+                    .frame(height: 21)
+                    Text("\(index + 1)")
+                        .font(.caption2.monospacedDigit().bold())
+                }
+                .padding(.horizontal, 2)
+                .frame(maxWidth: .infinity, minHeight: 47)
+                .foregroundStyle(lane.selected ? .white : Color.white.opacity(0.68))
+                .background {
+                    if lane.selected {
+                        Color(red: 0.10, green: 0.37, blue: 0.79)
+                        Color.white.opacity(0.13 * pulse)
+                    } else {
+                        Color(red: 0.14, green: 0.23, blue: 0.37)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("左起第 \(index + 1) 车道，\(lane.directions.isEmpty ? "无转向标记" : lane.directions.joined(separator: "、"))")
+                .accessibilityAddTraits(lane.selected ? .isSelected : [])
+            }
+        }
+        .background(Color.white.opacity(0.24))
+        .clipShape(RoundedRectangle(cornerRadius: 9))
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    @ViewBuilder
+    private func laneArrow(_ direction: String) -> some View {
+        switch direction {
+        case "向左并道", "向右并道":
+            LaneMergeArrow(left: direction == "向左并道")
+                .stroke(style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+        case "向左移", "向右移", "方向未知":
+            let symbol = switch direction {
+            case "向左移": "arrow.left"
+            case "向右移": "arrow.right"
+            default: "questionmark"
+            }
+            Image(systemName: symbol).resizable().scaledToFit()
+        case "下个路口右转":
+            VStack(spacing: 0) {
+                Image(systemName: "arrow.turn.up.right").resizable().scaledToFit()
+                Text("2").font(.system(size: 7, weight: .semibold))
+            }
+        default:
+            Image(systemName: turnSymbol(direction)).resizable().scaledToFit()
+        }
+    }
+
     private func options(titled: Bool) -> some View {
         Menu {
+            if driving {
+                if showsOverview || browsingMap {
+                    Button("继续导航", systemImage: "location.fill") {
+                        showsOverview = false
+                        browsingMap = false
+                        recenterCamera += 1
+                    }
+                } else {
+                    Button("全程概览", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
+                        showsOverview = true
+                    }
+                }
+                if live, navigation.state == .offRoute, let fix = liveFix, !rerouting {
+                    Button("从当前位置重新规划", systemImage: "arrow.clockwise") {
+                        NavigationVoice.stop(speech)
+                        onReroute(fix)
+                    }
+                }
+            }
             if result.isVerifiedLocalRoute {
                 Button("加入常用路线", systemImage: "star", action: onSaveFavorite)
                     .disabled(rerouting)
@@ -970,18 +979,28 @@ struct RouteOverview: View {
         } label: {
             if titled {
                 Image(systemName: "slider.horizontal.3")
-                    .frame(width: 44, height: 44)
-                    .background(Color.secondary.opacity(0.10), in: RoundedRectangle(cornerRadius: 14))
+                    .modifier(MapControlLayout())
                     .accessibilityLabel("导航设置")
             } else {
                 Label("路线选项", systemImage: "ellipsis.circle")
             }
         }
         .sheet(isPresented: $showingPoints) {
-            NavigationStack {
+            AppSheet(title: "点位复核", closeTitle: "完成", onClose: { showingPoints = false }) {
                 List(Array(result.points.enumerated()), id: \.offset) { _, point in
-                    Text("\(point.matched ? "待避让" : "供复核") · \(point.name ?? "点位")")
-                }.navigationTitle("点位复核")
+                    Label {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(point.name ?? "点位").font(.headline)
+                            Text(point.reviewReason ?? (point.matched ? "待避让" : "供复核"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: point.matched ? "exclamationmark.triangle.fill" : "camera.fill")
+                            .foregroundStyle(point.matched ? Color.red : .indigo)
+                    }
+                    .padding(.vertical, 4)
+                }
+                .listStyle(.insetGrouped)
             }
         }
     }
@@ -993,6 +1012,6 @@ struct RouteOverview: View {
 
     private func speak(_ text: String) {
         guard voice, scenePhase == .active else { return }
-        NavigationVoice.play(text, identifier: voiceIdentifier, rate: voiceRate, using: speech, interrupt: false)
+        NavigationVoice.play(text, rate: voiceRate, using: speech, interrupt: false)
     }
 }
