@@ -7,10 +7,25 @@ const read = path => readFileSync(new URL(path, root));
 const manifest = JSON.parse(read('local-road-tiles/manifest.json'));
 const drivable = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?$/;
 const roads = new Map();
+const places = new Map();
 
 for (const tile of manifest.tiles) {
   const {elements} = JSON.parse(gunzipSync(read(`local-road-tiles/${tile}.json.gz`)));
   const nodes = new Map(elements.filter(element => element.type === 'node').map(node => [node.id, node]));
+  for (const node of nodes.values()) {
+    const tags = node.tags || {};
+    const street = tags['addr:street'] || tags['addr:place'];
+    const number = tags['addr:housenumber'];
+    const locality = [tags['addr:city'], tags['addr:district'], tags['addr:suburb']]
+      .filter(Boolean).filter((part, index, parts) => parts.indexOf(part) === index).join('');
+    const address = street ? locality + street + (number || '') : locality;
+    const entrance = tags.entrance && tags.entrance !== 'no' || ['gate', 'entrance'].includes(tags.barrier);
+    const name = (tags['name:zh'] || tags.name || (street && number ? street + number : '')).trim();
+    if (!name || (!entrance && !number)) continue;
+    const point = toGcj02(node);
+    places.set(node.id, [name, Number(point.longitude.toFixed(6)), Number(point.latitude.toFixed(6)),
+      entrance ? '入口' : '门牌', address]);
+  }
   for (const way of elements) {
     if (way.type !== 'way' || !drivable.test(way.tags?.highway)) continue;
     const name = (way.tags['name:zh'] || way.tags.name || '').trim();
@@ -31,6 +46,7 @@ for (const tile of manifest.tiles) {
 
 const entries = [...roads.values()].map(({name, point}) =>
   [name, Number(point.longitude.toFixed(6)), Number(point.latitude.toFixed(6))]);
+entries.push(...places.values());
 writeFileSync(new URL('miniprogram/search-data/road-search-index.js', root),
   'module.exports = [\n' + entries.map(entry => '  ' + JSON.stringify(entry)).join(',\n') + '\n];\n');
-console.log(`Indexed ${entries.length} named road locations`);
+console.log(`Indexed ${roads.size} road locations and ${places.size} named entrances or addresses`);

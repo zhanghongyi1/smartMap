@@ -1,3 +1,4 @@
+const { decodeRoadTile } = require('./road-tile-codec');
 const { routeFromTileFiles } = require('../engine/local-road-router');
 const { createRouteReplay } = require('../engine/route-planner');
 const manifest = require('./road-manifest');
@@ -47,15 +48,9 @@ async function readTile(path) {
     // Write the bundled bytes into the mini-program sandbox before unzipping.
     await fsCall(fs, 'writeFile', {filePath:zipFilePath, data:tiles[key], encoding:'base64'});
     await fsCall(fs, 'unzip', {zipFilePath, targetPath:target});
-    const {data} = await fsCall(fs, 'readFile', {filePath:`${target}/${key}.json`, encoding:'utf8'});
-    let id = 0, lat = 0, lon = 0;
-    const elements = JSON.parse(data).map(row => {
-      if (!Array.isArray(row)) return row;
-      id += row[0];
-      lat += row[1];
-      lon += row[2];
-      return {type:'node', id, lat:lat / 10000000, lon:lon / 10000000};
-    });
+    const binary = await fsCall(fs, 'readFile', {filePath:`${target}/${key}.bin`});
+    const metadata = await fsCall(fs, 'readFile', {filePath:`${target}/${key}.json`, encoding:'utf8'});
+    const elements = decodeRoadTile(binary.data, metadata.data);
     return {ok:true, json:async()=>({elements})};
   } finally {
     // At most six tiles are inflated concurrently; don't retain a second copy on disk.
@@ -70,11 +65,19 @@ async function planRoute(input, onProgress=()=>{}) {
   try {
     // Yield before CPU work so the loading state renders.
     await new Promise(resolve=>setTimeout(resolve,30));
-    const result=await routeFromTileFiles(cameras,origin,destination,{fetchTile,onProgress});
+    const result=await routeFromTileFiles(cameras,origin,destination,{fetchTile,onProgress,alternativeCount:2});
     if(!result.route || result.blockers?.length) throw Error(`未找到通过点位复核的路线：${result.reason || '请调整道路入口'}`);
-    const replay=createRouteReplay(result.route.coordinates,result.route.roadNames);
-    if(!replay) throw Error('路线数据不完整');
-    return {coordinates:result.route.coordinates,turns:replay.turns,distanceMeters:replay.length,coordinateSystem:'GCJ-02'};
+    const alternatives = (result.alternatives ?? [result]).map(candidate => {
+      const {coordinates, roadNames, roadClasses} = candidate.route;
+      const replay = createRouteReplay(coordinates, roadNames, roadClasses);
+      if (!replay) throw Error('路线数据不完整');
+      return {
+        coordinates, turns:replay.turns, distanceMeters:replay.length,
+        durationSeconds:candidate.durationSeconds, junctions:candidate.junctions,
+        trafficSignals:candidate.trafficSignals,
+      };
+    });
+    return {...alternatives[0], alternatives};
   } finally {await Promise.allSettled([...pendingTiles]);planning=false;}
 }
 module.exports={planRoute};

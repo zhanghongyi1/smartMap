@@ -1,15 +1,9 @@
 .env
 .env.*
-!.env.example
 .DS_Store
 node_modules/
 output/
-ios/Vendor/
-ios/Config.local.xcconfig
-DerivedData/
+*.local.xcconfig
 build/
-xcuserdata/
-*.xcuserstate
-*.ipa
-*.dSYM/
 project.private.config.json
+__pycache__/

@@ -85,7 +85,7 @@ test('live navigation authorizes before GPS and stops tracking on hide', async (
   delete require.cache[pagePath];
   global.Page = definition => {page = definition;};
   global.wx = {
-    createInnerAudioContext() {return {onError() {}, stop() {}};},
+    createInnerAudioContext() {return {onError() {}, stop() {}, play() {}};},
     requirePrivacyAuthorize(options) {calls.push('privacy'); options.success();},
     getSetting(options) {options.success({authSetting:{}});},
     authorize(options) {calls.push(options.scope); options.success();},
@@ -95,8 +95,8 @@ test('live navigation authorizes before GPS and stops tracking on hide', async (
     stopLocationUpdate() {calls.push('stop');},
   };
   require(pagePath);
-  page.onLoad();
   page.setData = data => Object.assign(page.data, data);
+  page.onLoad();
   const start = {latitude:40, longitude:116};
   page.route = {coordinates:[start, {latitude:40.003, longitude:116}], turns:[]};
   page.routeMarkers = [];
@@ -127,6 +127,98 @@ test('endpoint search resolves branch entrance coordinates and requires selectio
   assert.equal((await searchPlaces('龙跃苑'))[0].kind, '地点');
   await assert.rejects(resolvePlace('龙跃苑'), /请选择/);
   assert((await searchPlaces('来广营西路')).some(result => result.name === '来广营西路'));
+  assert.equal((await resolvePlace('北京市百望山森林公园－东门')).kind, '入口');
+  await assert.rejects(resolvePlace('东北门'), /请选择/);
   await assert.rejects(resolvePlace('999,40'), /未找到/);
   assert.equal(reads, 1);
+});
+
+test('simulation shows the recommended lane for a right-turn connector', () => {
+  const {createSimulation} = require('./miniprogram/utils/navigation.js');
+  const route = {
+    coordinates: [{longitude:116, latitude:40}, {longitude:116, latitude:40.003}],
+    turns: [],
+    junctions: [{
+      distance:80,
+      connection:{direction:'走右转专用道', roadName:'测试路'},
+      lanes:[{directions:['直行'], selected:false}, {directions:['右转'], selected:true}],
+    }],
+  };
+  const frame = createSimulation(route)(0);
+  assert.match(frame.text, /走右转专用道.*测试路/);
+  assert.equal(frame.laneText, '1.直行 · 2.右转（推荐）');
+});
+
+test('map address search keeps the detailed address and preserves search on cancellation', async () => {
+  let page;
+  const pagePath = require.resolve('./miniprogram/pages/map/index.js');
+  delete require.cache[pagePath];
+  global.Page = definition => {page = definition;};
+  const place = {name:'测试入口', address:'北京市海淀区测试路12号', longitude:116.3, latitude:40};
+  let cancel = true;
+  global.wx = {
+    requirePrivacyAuthorize(options) {options.success();},
+    getSetting(options) {options.success({authSetting:{}});},
+    authorize(options) {options.success();},
+    chooseLocation(options) {
+      if (cancel) options.fail({errMsg:'chooseLocation:fail cancel'});
+      else options.success(place);
+    },
+    setStorageSync() {},
+  };
+  require(pagePath);
+  page.visible = true;
+  page.data.sheet = 'destination';
+  page.data.query = '测试路12号';
+  page.setData = (patch, done) => {Object.assign(page.data, patch); done?.();};
+  let plans = 0;
+  page.plan = () => {plans++;};
+  const event = {currentTarget:{dataset:{field:'destination'}}};
+
+  await page.choosePlaceFromSearch(event);
+  assert.equal(page.data.sheet, 'destination');
+  assert.equal(page.data.query, '测试路12号');
+  assert.equal(plans, 0);
+
+  cancel = false;
+  await page.choosePlaceFromSearch(event);
+  assert.equal(page.data.sheet, '');
+  assert.deepEqual(page.selectedEndpoints.destination, place);
+  assert.equal(plans, 1);
+  page.rememberDestination(page.selectedEndpoints.destination);
+  assert.equal(page.data.recent[0].address, place.address);
+});
+
+test('voice defaults on without autoplay and keeps the manual mute after reopening', () => {
+  let definition;
+  let preference;
+  let plays = 0;
+  const pagePath = require.resolve('./miniprogram/pages/map/index.js');
+  delete require.cache[pagePath];
+  global.Page = value => {definition = value;};
+  global.wx = {
+    createInnerAudioContext() {return {onError() {}, stop() {}, play() {plays++;}};},
+    getStorageSync(key) {return key === 'smartmap.voice' ? preference : undefined;},
+    setStorageSync(key, value) {
+      assert.equal(key, 'smartmap.voice');
+      preference = value;
+    },
+  };
+  require(pagePath);
+  const open = () => {
+    const page = {...definition, data:{...definition.data}};
+    page.setData = (values, done) => {Object.assign(page.data, values); done?.();};
+    page.onLoad();
+    return page;
+  };
+  const page = open();
+  assert.equal(page.data.voice, true);
+  assert.equal(plays, 0);
+  page.speak('start');
+  assert.equal(plays, 1);
+  page.toggleVoice();
+  const reopened = open();
+  assert.equal(reopened.data.voice, false);
+  reopened.speak('start');
+  assert.equal(plays, 1);
 });

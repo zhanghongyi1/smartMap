@@ -28,6 +28,21 @@ function distance(a, b) {
     (a.longitude - b.longitude) * Math.cos((a.latitude + b.latitude) * Math.PI / 360));
 }
 
+function bearing(a, b) {
+  return Math.atan2((b.longitude - a.longitude) * Math.cos(b.latitude * Math.PI / 180),
+    b.latitude - a.latitude) * 180 / Math.PI;
+}
+
+function turnAngle(approach, departure) {
+  return (departure - approach + 540) % 360 - 180;
+}
+
+function hasSignal(edge) {
+  const tags = edge.to.tags;
+  const direction = tags['traffic_signals:direction'];
+  return tags.highway === 'traffic_signals' && (!direction || direction === (edge.forward ? 'forward' : 'backward'));
+}
+
 function project(point, edge) {
   const scale = Math.cos(point.latitude * Math.PI / 180);
   const x = (edge.to.longitude - edge.from.longitude) * scale, y = edge.to.latitude - edge.from.latitude;
@@ -146,6 +161,78 @@ export function routeOnLocalRoads(elements, cameras, origin, destination, option
   return { ...alternatives[0], alternatives };
 }
 
+const laneDirections = new Map([
+  ['left', '左转'], ['slight_left', '偏左转'], ['sharp_left', '左后转'],
+  ['through', '直行'], ['right', '右转'], ['slight_right', '偏右转'],
+  ['sharp_right', '右后转'], ['reverse', '掉头'],
+  ['merge_to_left', '向左并道'], ['merge_to_right', '向右并道'],
+  ['slide_left', '向左移'], ['slide_right', '向右移'], ['next_right', '下个路口右转'],
+]);
+
+function directionLaneData(tags, forward, oneWay) {
+  const suffix = forward ? 'forward' : 'backward';
+  const countTag = tags[`lanes:${suffix}`] ?? (oneWay ? tags.lanes : undefined);
+  const count = Number(countTag);
+  const laneCount = Number.isInteger(count) && count > 0 ? count : undefined;
+  const raw = tags[`turn:lanes:${suffix}`] ?? (oneWay ? tags['turn:lanes'] : undefined);
+  if (typeof raw !== 'string' || !raw) return { laneCount };
+  const marked = raw.split('|');
+  if (marked.length > 10 || (laneCount && marked.length !== laneCount)) return { laneCount };
+  const directions = marked.map(lane => [...new Set(
+    lane.split(';').map(tag => tag.trim()).filter(tag => tag && tag !== 'none')
+      .map(tag => laneDirections.get(tag) ?? '方向未知'),
+  )]);
+  return { laneCount: laneCount ?? marked.length, directions };
+}
+
+function markedMovement(branch, directions) {
+  if (!branch || !directions) return branch?.direction;
+  const angle = Math.abs(branch.angle);
+  const side = branch.angle < 0 ? '左' : '右';
+  const precise = angle > 125 && angle < 150 ? `${side}后转`
+    : angle >= 15 && angle <= 45 ? `偏${side}转` : undefined;
+  return precise && directions.some(lane => lane.includes(precise)) ? precise : branch.direction;
+}
+
+const highwayRamp = /^(motorway|trunk)_link$/;
+
+const localConnector = /^(primary|secondary|tertiary)_link$/;
+
+function rightTurnConnector(path, index, approach, points) {
+  const incoming = path[index];
+  const first = path[index + 1];
+  if (incoming.highway.endsWith('_link') || !localConnector.test(first.highway) || !first.oneWay) return false;
+  let exit = index + 2;
+  let length = first.meters;
+  while (exit < path.length && localConnector.test(path[exit].highway) && path[exit].oneWay) {
+    length += path[exit].meters;
+    exit++;
+  }
+  const receiving = path[exit];
+  if (!receiving || length > 180 || receiving.highway.endsWith('_link')) return false;
+  const entryAngle = turnAngle(approach, bearing(incoming.to, points.get(first.physicalTo)));
+  const exitAngle = turnAngle(approach, bearing(receiving.from, points.get(receiving.physicalTo)));
+  return entryAngle >= -10 && entryAngle <= 100 && exitAngle >= 45 && exitAngle <= 135;
+}
+
+function connectionGuidance(incoming, next, exits) {
+  const incomingRamp = highwayRamp.test(incoming.highway);
+  const outgoingRamp = highwayRamp.test(next.highway);
+  if (!incomingRamp && outgoingRamp) {
+    return { direction: '驶入匝道', roadName: '' };
+  }
+  if (incomingRamp && !outgoingRamp) {
+    if (next.kind === 'side') return { direction: '汇入辅路', roadName: next.name };
+    if (next.kind === 'main' || next.highway === 'trunk') {
+      return { direction: '汇入主路', roadName: next.name };
+    }
+  }
+  if (incoming.kind === 'side' && next.kind === 'side'
+      && [...exits.values()].some(edge => edge.physicalTo !== next.physicalTo && highwayRamp.test(edge.highway))) {
+    return { direction: '保持在辅路', roadName: next.name || incoming.name };
+  }
+}
+
 function prepareRoadGraph(elements, cameras, convert) {
   const points = new Map(), edges = new Map(), roadNodes = new Set();
   const review = createPointReviewer(cameras);
@@ -153,12 +240,12 @@ function prepareRoadGraph(elements, cameras, convert) {
   for (const node of elements) {
     if (node.type === 'node') points.set(node.id, { id: node.id, ...convert(node), tags: node.tags ?? {} });
   }
-  function addEdge(from, to, way, name, kind, speed, forward) {
+  function addEdge(from, to, way, name, kind, highway, speed, forward, laneCount, laneDirections, oneWay) {
     if (!from || !to) return;
     const meters = distance(from, to);
     if (meters < .05) return;
-    const edge = { from, to, way, name, kind, meters, forward,
-      seconds: meters / speed * 3.6, physicalFrom: from.id, physicalTo: to.id };
+    const edge = { from, to, way, name, kind, highway, meters, forward, oneWay,
+      seconds: meters / speed * 3.6, physicalFrom: from.id, physicalTo: to.id, laneCount, laneDirections };
     if (!edges.has(from.id)) edges.set(from.id, []);
     edges.get(from.id).push(edge);
     roadNodes.add(from);
@@ -173,10 +260,19 @@ function prepareRoadGraph(elements, cameras, convert) {
     const name = tags['name:zh'] ?? tags.name ?? '';
     const kind = /辅路/.test(name) ? 'side' : /主路/.test(name) || tags.highway === 'motorway' ? 'main' : 'unknown';
     const speed = Number(tags.maxspeed) || (/motorway|trunk/.test(tags.highway) ? 65 : /primary|secondary/.test(tags.highway) ? 40 : 25);
+    const isOneWay = !['no', '0', 'false'].includes(oneWay);
+    const forward = directionLaneData(tags, true, isOneWay);
+    const backward = directionLaneData(tags, false, isOneWay);
     for (let i = 1; i < nodes.length; i++) {
       const from = points.get(nodes[i - 1]), to = points.get(nodes[i]);
-      if (oneWay !== '-1') addEdge(from, to, id, name, kind, speed, true);
-      if (['-1', 'no', '0', 'false'].includes(oneWay)) addEdge(to, from, id, name, kind, speed, false);
+      if (oneWay !== '-1') {
+        addEdge(from, to, id, name, kind, tags.highway, speed, true, forward.laneCount,
+          i === nodes.length - 1 ? forward.directions : undefined, isOneWay);
+      }
+      if (!isOneWay || oneWay === '-1') {
+        addEdge(to, from, id, name, kind, tags.highway, speed, false, backward.laneCount,
+          i === 1 ? backward.directions : undefined, isOneWay);
+      }
     }
   }
   const physicalEdges = [...edges.values()].flat();
@@ -293,6 +389,15 @@ function searchRoads(elements, cameras, origin, destination, {
     return (edges.get(edge.to.id) ?? []).filter(next => next.physicalTo !== edge.physicalFrom
       && !restrictions.some(rule => rule.only ? !rule.ways.has(next.way) : !rule.uTurn && rule.ways.has(next.way)));
   }
+  function turnDelay(incoming, next) {
+    const wayChange = incoming.way === next.way ? 0 : 2;
+    if (!hasSignal(incoming)) return wayChange;
+    const approach = bearing(points.get(incoming.physicalFrom), incoming.to);
+    const angle = turnAngle(approach, bearing(incoming.to, points.get(next.physicalTo)));
+    // Estimate a modest delay for an at-grade right turn at a mapped signal.
+    return wayChange + (angle >= 35 && angle <= 135 ? 12 : 0);
+  }
+
   let selected, selectedCost = Infinity;
   while (pending.length) {
     const { edge, seconds } = pending.pop();
@@ -304,7 +409,7 @@ function searchRoads(elements, cameras, origin, destination, {
       selectedCost = seconds + finishes.get(edge.to.id) * gapCost;
     }
     for (const next of exitsAfter(edge)) {
-      enqueue(next, seconds + travelCost(next) + (edge.way === next.way ? 0 : 2), edge);
+      enqueue(next, seconds + travelCost(next) + turnDelay(edge, next), edge);
     }
   }
   reportSearch();
@@ -314,35 +419,70 @@ function searchRoads(elements, cameras, origin, destination, {
   path.reverse();
   const coordinates = [path[0].from, ...path.map(edge => edge.to)];
   const junctions = [], trafficSignals = [];
-  const bearing = (a, b) => Math.atan2((b.longitude - a.longitude) * Math.cos(b.latitude * Math.PI / 180),
-    b.latitude - a.latitude) * 180 / Math.PI;
   let meters = 0;
   for (let index = 0; index < path.length - 1; index++) {
     const incoming = path[index], next = path[index + 1], node = incoming.to;
     meters += metersPerDegree * Math.hypot(node.latitude - incoming.from.latitude,
       (node.longitude - incoming.from.longitude) * Math.cos(node.latitude * Math.PI / 180));
-    const signalDirection = node.tags['traffic_signals:direction'];
-    if (node.tags.highway === 'traffic_signals'
-      && (!signalDirection || signalDirection === (incoming.forward ? 'forward' : 'backward'))) {
-      trafficSignals.push(meters);
-    }
-    const exits = [...new Set(exitsAfter(incoming).map(edge => edge.physicalTo))];
-    if (exits.length < 2) continue;
+    if (hasSignal(incoming)) trafficSignals.push(meters);
+    const exits = new Map(exitsAfter(incoming).map(edge => [edge.physicalTo, edge]));
     const approach = bearing(points.get(incoming.physicalFrom), node);
-    const branches = exits.map(id => {
-      const angle = (bearing(node, points.get(id)) - approach + 540) % 360 - 180;
+    const dedicatedRight = rightTurnConnector(path, index, approach, points);
+    let connection = dedicatedRight ? { direction: '走右转专用道', roadName: '' }
+      : connectionGuidance(incoming, next, exits);
+    if (exits.size < 2 && !connection && !incoming.laneDirections) continue;
+    const branches = [...exits].map(([id, edge]) => {
+      const angle = turnAngle(approach, bearing(node, points.get(id)));
       const direction = Math.abs(angle) <= 30 ? '直行'
         : Math.abs(angle) >= 150 ? '掉头' : angle < 0 ? '左转' : '右转';
-      return { angle, direction, selected: id === next.physicalTo };
+      return { angle, direction, highway: edge.highway, selected: id === next.physicalTo };
     }).sort((a, b) => a.angle - b.angle);
-    junctions.push({ distance: meters, branches: branches.map(({ direction, selected }) => ({ direction, selected })) });
+    const selected = branches.find(branch => branch.selected);
+    const movement = dedicatedRight ? '右转' : markedMovement(selected, incoming.laneDirections);
+    const recommend = movement && (dedicatedRight ||
+      !branches.some(branch => !branch.selected && markedMovement(branch, incoming.laneDirections) === movement));
+    const lanes = incoming.laneDirections?.map(directions => ({
+      directions, selected: Boolean(recommend && directions.includes(movement)),
+    }));
+    if (!connection && movement === '右转' && lanes?.some(lane => lane.selected && lane.directions.length === 1)) {
+      connection = { direction: '走右转专用道', roadName: next.name };
+    }
+    if (exits.size < 2 && !connection && !lanes?.some(lane => lane.directions.length || lane.selected)) continue;
+    // Forward branches on through roads form a fork; residential entrances and
+    // ordinary perpendicular cross streets do not.
+    const throughRoad = /^(motorway|trunk|primary|secondary|tertiary)(_link)?$/;
+    const forward = branches.filter(branch => Math.abs(branch.angle) <= 48 && throughRoad.test(branch.highway));
+    const others = forward.filter(branch => !branch.selected && Math.abs(branch.angle - selected?.angle) >= 18);
+    let fork;
+    if (throughRoad.test(incoming.highway) && forward.includes(selected) && others.length) {
+      if (Math.abs(selected.angle) <= 12) fork = '分岔直行';
+      else if (others.every(branch => selected.angle < branch.angle)) fork = '走左侧分岔';
+      else if (others.every(branch => selected.angle > branch.angle)) fork = '走右侧分岔';
+    }
+    const otherNames = new Set([...exits.values()].map(edge => edge.name).filter(name => name && name !== incoming.name));
+    const crossRoad = next.name !== incoming.name && next.name ? next.name
+      : otherNames.size === 1 ? otherNames.values().next().value : undefined;
+    const name = incoming.name && crossRoad ? `${incoming.name}与${crossRoad}交叉口` : undefined;
+    const hasForwardBranch = branches.some(branch => !branch.selected && Math.abs(branch.angle) <= 48);
+    let forkSide;
+    if (selected && Math.abs(selected.angle) <= 48 && hasForwardBranch) {
+      const choices = branches.filter(branch => !branch.selected && Math.abs(branch.angle) <= 48);
+      if (choices.every(branch => Math.abs(branch.angle - selected.angle) >= 8)) {
+        if (choices.every(branch => branch.angle > selected.angle)) forkSide = 'left';
+        else if (choices.every(branch => branch.angle < selected.angle)) forkSide = 'right';
+        else if (choices.length === 2) forkSide = 'middle';
+      }
+    }
+    junctions.push({ distance: meters, hasForwardBranch, forkSide, branches: branches.map(({ direction, selected, highway }) => ({
+      direction: connection && !selected && highwayRamp.test(highway) ? '匝道' : direction, selected,
+    })), lanes, laneCount: incoming.laneCount, fork, name, connection });
   }
   const route = { coordinates: coordinates.map(({ latitude, longitude }) => ({ latitude, longitude })),
-    roadNames: ['', ...path.map(edge => edge.name)], roadClasses: ['unknown', ...path.map(edge => edge.kind)] };
+    roadNames: ['', ...path.map(edge => edge.name)], roadLaneCounts: [undefined, ...path.map(edge => edge.laneCount)], roadClasses: ['unknown', ...path.map(edge => edge.kind)] };
   const blockers = review(route);
   onProgress({ stage: 'review', blockers: blockers.length });
   const segmentSeconds = path.map((edge, index) =>
-    edge.seconds + (index > 0 && path[index - 1].way !== edge.way ? 2 : 0));
+    edge.seconds + (index > 0 ? turnDelay(path[index - 1], edge) : 0));
   return { route, blockers, points: review.inspect(route), junctions, trafficSignals, distanceMeters: path.reduce((sum, edge) => sum + edge.meters, 0),
     durationSeconds: segmentSeconds.reduce((sum, seconds) => sum + seconds, 0), segmentSeconds,
     originGapMeters: distance(origin, coordinates[0]), destinationGapMeters: distance(destination, coordinates.at(-1)),
@@ -363,15 +503,8 @@ export function roadTileKeys(manifest, origin, destination, padding) {
   });
 }
 
-export async function routeFromTileFiles(cameras, origin, destination, { onProgress = () => {}, fetchTile = fetch, signal, originHeading, alternativeCount = 1 } = {}) {
-  const manifestResponse = await fetchTile('./local-road-tiles/manifest.json', { signal });
-  if (manifestResponse.status === 404) {
-    const response = await fetchTile('./local-road-network.json', { signal });
-    if (!response.ok) throw Error('本地路网文件未加载。');
-    const { elements } = await response.json();
-    onProgress({ stage: 'loaded', records: elements.length, cameras: cameras.length });
-    return routeOnLocalRoads(elements, cameras, origin, destination, { snapLimitMeters: 240, onProgress, originHeading, alternativeCount });
-  }
+export async function routeFromTileFiles(cameras, origin, destination, { onProgress = () => {}, fetchTile, originHeading, alternativeCount = 1 } = {}) {
+  const manifestResponse = await fetchTile('./local-road-tiles/manifest.json');
   if (!manifestResponse.ok) throw Error('本地路网索引未加载。');
   const manifest = await manifestResponse.json();
   const signalNodes = new Map(manifest.trafficSignals?.nodes ?? []);
@@ -389,7 +522,7 @@ export async function routeFromTileFiles(cameras, origin, destination, { onProgr
     if (!keys.length) continue;
     for (let start = 0; start < keys.length; start += 6) {
       await Promise.all(keys.slice(start, start + 6).map(async key => {
-        const response = await fetchTile(`./local-road-tiles/${key}.json`, { signal });
+        const response = await fetchTile(`./local-road-tiles/${key}.json`);
         if (!response.ok) throw Error('有一块本地路网未加载，请刷新后重试。');
         const { elements } = await response.json();
         for (const element of elements) {
@@ -409,17 +542,4 @@ export async function routeFromTileFiles(cameras, origin, destination, { onProgr
     if (result.route && !result.blockers.length && (result.alternatives?.length ?? 1) >= alternativeCount) break;
   }
   return result;
-}
-
-if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
-  self.onmessage = async ({ data: { cameras, origin, destination } }) => {
-    try {
-      const result = await routeFromTileFiles(cameras, origin, destination, {
-        onProgress: progress => self.postMessage({ progress }),
-      });
-      self.postMessage({ result });
-    } catch (error) {
-      self.postMessage({ error: error.message });
-    }
-  };
 }

@@ -7,28 +7,68 @@ dest.mkdir()
 manifest=json.loads((root/'local-road-tiles/manifest.json').read_text())
 groups=[];entries=[];size=0;index={};raw_size=0
 def encode_elements(elements):
-    """Store common nodes as integer deltas, retaining all original fields."""
-    rows = []
-    previous_id = previous_lat = previous_lon = 0
+    """Encode common road records as varints, retaining uncommon records verbatim."""
+    records = bytearray()
+    fallback = []
+    tag_ids = {}
+    way_tags = []
+    node_indexes = {element['id']: index for index, element in enumerate(
+        item for item in elements if item['type'] == 'node'
+    )}
+    previous_id = previous_lat = previous_lon = previous_way_id = 0
+
+    def unsigned(value):
+        while value >= 128:
+            records.append((value & 127) | 128)
+            value >>= 7
+        records.append(value)
+
+    def delta(value):
+        unsigned(value * 2 if value >= 0 else -value * 2 - 1)
+
     for element in elements:
         if element['type'] == 'node' and element.keys() == {'type', 'id', 'lat', 'lon'}:
             lat = round(element['lat'] * 10_000_000)
             lon = round(element['lon'] * 10_000_000)
             if lat / 10_000_000 == element['lat'] and lon / 10_000_000 == element['lon']:
                 node_id = element['id']
-                rows.append([node_id - previous_id, lat - previous_lat, lon - previous_lon])
+                records.append(0)
+                delta(node_id - previous_id)
+                delta(lat - previous_lat)
+                delta(lon - previous_lon)
                 previous_id, previous_lat, previous_lon = node_id, lat, lon
                 continue
-        rows.append(element)
-    return json.dumps(rows, ensure_ascii=False, separators=(',', ':')).encode()
+        if element['type'] == 'way' and element.keys() == {'type', 'id', 'nodes', 'tags'}:
+            nodes = element['nodes']
+            if all(node in node_indexes for node in nodes):
+                key = json.dumps(element['tags'], ensure_ascii=False, sort_keys=True, separators=(',', ':'))
+                if key not in tag_ids:
+                    tag_ids[key] = len(way_tags)
+                    way_tags.append(element['tags'])
+                records.append(1)
+                delta(element['id'] - previous_way_id)
+                previous_way_id = element['id']
+                unsigned(tag_ids[key])
+                unsigned(len(nodes))
+                previous_node = 0
+                for node in nodes:
+                    node_index = node_indexes[node]
+                    delta(node_index - previous_node)
+                    previous_node = node_index
+                continue
+        records.append(2)
+        fallback.append(element)
+    metadata = json.dumps([way_tags, fallback], ensure_ascii=False, separators=(',', ':')).encode()
+    return records, metadata
 
 for key in manifest['tiles']:
  raw=gzip.decompress((root/f'local-road-tiles/{key}.json.gz').read_bytes());raw_size+=len(raw)
- packed = encode_elements(json.loads(raw)['elements'])
+ records, metadata = encode_elements(json.loads(raw)['elements'])
  buf=io.BytesIO()
  with zipfile.ZipFile(buf,'w') as archive:
-  info=zipfile.ZipInfo(key+'.json',(2020,1,1,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED
-  archive.writestr(info, packed, compresslevel=9)
+  for name, contents in [(key+'.bin', records), (key+'.json', metadata)]:
+   info=zipfile.ZipInfo(name,(2020,1,1,0,0,0));info.compress_type=zipfile.ZIP_DEFLATED
+   archive.writestr(info, contents, compresslevel=9)
  data=base64.b64encode(buf.getvalue()).decode('ascii')
  entry_size=len(data)+len(key)+8
  if size+entry_size>1800000 and entries:groups.append(entries);entries=[];size=0
@@ -60,7 +100,7 @@ cameras=json.loads((root/'cardududu-cameras.json').read_text())['cameras']
 (utils/'cameras.js').write_text('module.exports='+json.dumps([{k:c[k] for k in ['id','name','longitude','latitude','tags','sourceCategory'] if k in c} for c in cameras],ensure_ascii=False,separators=(',',':'))+';\n')
 app=json.loads((out/'app.json').read_text());app['subPackages']=[{'root':f'road-data/p{n}','name':f'roads{n}','pages':['index']} for n in range(len(groups))] + [package for package in app.get('subPackages', []) if not package['root'].startswith('road-data/')];(out/'app.json').write_text(json.dumps(app,ensure_ascii=False,indent=2)+'\n')
 total=sum(p.stat().st_size for p in out.rglob('*') if p.is_file());print(json.dumps({'packages':len(groups),'totalBytes':total,'rawTileBytes':raw_size,'tiles':len(index)},indent=2))
-if total>=30*1024*1024:raise RuntimeError('Total package exceeds 30 MiB')
+if total>=20_000_000:raise RuntimeError('Total source package exceeds the 20 MB device-debug limit')
 
 main_bytes=sum(p.stat().st_size for p in out.rglob("*") if p.is_file() and not any((out / package['root']) in p.parents for package in app['subPackages']))
 if main_bytes>=2*1024*1024:raise RuntimeError("Main package exceeds 2 MiB")

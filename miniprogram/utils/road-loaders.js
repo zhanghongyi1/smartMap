@@ -8,8 +8,4 @@ module.exports = [
   () => require.async('../road-data/p6/tiles.js'),
   () => require.async('../road-data/p7/tiles.js'),
   () => require.async('../road-data/p8/tiles.js'),
-  () => require.async('../road-data/p9/tiles.js'),
-  () => require.async('../road-data/p10/tiles.js'),
-  () => require.async('../road-data/p11/tiles.js'),
-  () => require.async('../road-data/p12/tiles.js'),
 ];

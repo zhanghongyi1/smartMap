@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { routeFromTileFiles, toGcj02, roadTileKeys } from './local-road-router.mjs';
 
-const root = process.env.SMARTMAP_TILES_DIR ?? 'ios/Resources/local-road-tiles';
+const root = process.env.SMARTMAP_TILES_DIR ?? 'local-road-tiles';
 const manifest = JSON.parse(readFileSync(`${root}/manifest.json`));
 const fetchTile = async path => ({ ok: true, json: async () => path.endsWith('manifest.json') ? manifest
   : JSON.parse(gunzipSync(readFileSync(`${root}/${path.split('/').at(-1)}.gz`))) });
