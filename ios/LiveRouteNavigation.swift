@@ -37,7 +37,7 @@ struct LiveRouteNavigation {
                          announceTurns: Bool = true, now: Date = Date()) -> String? {
         guard state != .arrived else { return nil }
         if let lastFixAt, fix.timestamp <= lastFixAt { return nil }
-        guard fix.isUsableForNavigation(at: now) else {
+        guard fix.isUsableForNavigation(at: now, maximumAge: CurrentLocation.liveFixMaximumAge) else {
             waitForFix()
             return nil
         }
@@ -78,7 +78,8 @@ struct LiveRouteNavigation {
         progress = elapsed < 45 ? max(progress ?? 0, matched) : matched
 
         let prompt = navigationPrompt(route: route, progress: progress ?? matched, fix: fix,
-                                      estimatedSpeed: recentTravel > 0 ? recentTravel / elapsed : 0, enabled: announceTurns)
+                                      estimatedSpeed: recentTravel > 0 ? recentTravel / elapsed : 0,
+                                      fixAge: max(0, now.timeIntervalSince(fix.timestamp)), enabled: announceTurns)
 
         if fix.accuracy <= 20, track.length - matched <= 12, let end = track.points.last {
             let scale = 111_195 * cos(end.latitude * .pi / 180)
@@ -87,7 +88,7 @@ struct LiveRouteNavigation {
             if gap <= min(15, max(8, fix.accuracy * 1.25)) {
                 progress = track.length
                 state = .arrived
-                return (prompt ?? "") + ManeuverSpeech.arrival(for: route)
+                return ManeuverSpeech.arrival(for: route)
             }
         }
 
@@ -95,12 +96,13 @@ struct LiveRouteNavigation {
     }
 
     private mutating func navigationPrompt(route: RouteResult, progress: Double, fix: CurrentLocation.Fix,
-                                           estimatedSpeed: Double, enabled: Bool) -> String? {
+                                           estimatedSpeed: Double, fixAge: TimeInterval, enabled: Bool) -> String? {
         guard enabled else { return nil }
         let starting = announcesDeparture
         announcesDeparture = false
-        let cue = guidance.prompt(on: route, progress: progress, speed: fix.speedMetersPerSecond ?? estimatedSpeed)
-        return starting ? "开始导航。" + (cue ?? "") : cue
+        let cue = guidance.prompt(on: route, progress: progress, speed: fix.speedMetersPerSecond ?? estimatedSpeed,
+                                  fixAge: fixAge, horizontalAccuracy: fix.accuracy)
+        return cue ?? (starting ? "开始导航。" : nil)
     }
 }
 
@@ -108,7 +110,6 @@ struct ManeuverSpeech {
     private struct Cue {
         let distance: Double
         let direction: String
-        let isJunction: Bool
 
         var requiresLanePreparation: Bool {
             direction.contains("匝道") || direction.contains("汇入") ||
@@ -118,56 +119,58 @@ struct ManeuverSpeech {
 
         func leadDistance(at speed: Double) -> Double {
             requiresLanePreparation
-                ? min(260, max(65, speed * 10))
-                : min(180, max(35, speed * 6))
+                ? max(120, speed * 12)
+                : max(80, speed * 9)
         }
     }
 
     private var cues: [Cue]?
     private var nextIndex = 0
+    private var announcedPreview = false
+    private var executionStartsAfter: Double = 0
 
-    mutating func prompt(on route: RouteResult, progress: Double, speed: Double) -> String? {
+    mutating func prompt(on route: RouteResult, progress: Double, speed: Double,
+                         fixAge: TimeInterval = 0, horizontalAccuracy: Double = 0) -> String? {
         guard progress.isFinite else { return nil }
-        if cues == nil {
-            let routeCues = Self.cues(for: route)
-            cues = routeCues
-            nextIndex = routeCues.firstIndex { $0.distance >= progress } ?? routeCues.count
-        }
+        if cues == nil { cues = Self.cues(for: route) }
         guard let cues else { return nil }
-        let motion = speed.isFinite ? max(0, speed) : 0
-        let closeSpacing = min(65, max(25, motion * 3))
-        var messages: [String] = []
-        var passedJunction = false
-        while nextIndex < cues.count {
-            let cue = cues[nextIndex]
-            let remaining = cue.distance - progress
-            var lead = cue.leadDistance(at: motion)
-            let following = cues.indices.contains(nextIndex + 1) ? cues[nextIndex + 1] : nil
-            let gap = following.map { $0.distance - cue.distance } ?? .infinity
-            if let following, gap <= closeSpacing {
-                lead = max(lead, following.leadDistance(at: motion) - gap)
-            }
-            guard remaining <= lead else { break }
+
+        while nextIndex < cues.count, cues[nextIndex].distance < progress {
             nextIndex += 1
-            if remaining < 0 {
-                passedJunction = passedJunction || (cue.isJunction && remaining >= -20)
-                continue
-            }
-            let action = Self.instruction(cue.direction)
-            var message = remaining < 12 ? action : "前方\(Self.roundedMeters(remaining))米，\(action)"
-            if let following, gap <= closeSpacing {
-                let nextAction = Self.instruction(following.direction)
-                if gap < 12 {
-                    message += "，接着\(nextAction)"
-                } else {
-                    message += "，再走\(Self.roundedMeters(gap))米，\(nextAction)"
-                }
-                nextIndex += 1
-            }
-            messages.append(message + "。")
+            announcedPreview = false
         }
-        if messages.isEmpty { return passedJunction ? "已通过岔口。" : nil }
-        return messages.joined()
+        guard cues.indices.contains(nextIndex) else { return nil }
+
+        let cue = cues[nextIndex]
+        let motion = speed.isFinite ? max(0, speed) : 0
+        let remaining = cue.distance - progress
+        let estimatedRemaining = remaining - motion * fixAge
+        let action = Self.instruction(cue.direction)
+        let executionDistance = min(65, max(12, motion * 3))
+        let following = cues.indices.contains(nextIndex + 1) ? cues[nextIndex + 1] : nil
+        let gap = following.map { $0.distance - cue.distance } ?? .infinity
+        let closeSpacing = min(65, max(25, motion * 3))
+
+        if progress >= executionStartsAfter, estimatedRemaining <= executionDistance {
+            nextIndex += 1
+            executionStartsAfter = cue.distance
+            announcedPreview = false
+            if let following, gap <= closeSpacing {
+                // The driver hears both actions now. Keep the next turn's execution cue.
+                announcedPreview = true
+                let nextAction = Self.instruction(following.direction)
+                return gap < 12 ? "现在\(action)，接着\(nextAction)。"
+                    : "现在\(action)，再走\(Self.roundedMeters(gap))米，\(nextAction)。"
+            }
+            return "现在\(action)。"
+        }
+
+        let accuracyBuffer = min(25, max(0, horizontalAccuracy))
+        guard !announcedPreview, estimatedRemaining <= cue.leadDistance(at: motion) + accuracyBuffer else {
+            return nil
+        }
+        announcedPreview = true
+        return "前方\(Self.roundedMeters(estimatedRemaining))米，\(action)。"
     }
 
     private static func cues(for route: RouteResult) -> [Cue] {
@@ -198,10 +201,10 @@ struct ManeuverSpeech {
                      (junction.connection != nil && turn.roadTransition != nil))
             }.min { abs(turns[$0].distance - junction.distance) < abs(turns[$1].distance - junction.distance) }
             if let nearest { mergedTurns.insert(nearest) }
-            cues.append(.init(distance: junction.distance, direction: spokenDirection, isJunction: true))
+            cues.append(.init(distance: junction.distance, direction: spokenDirection))
         }
         for (index, turn) in turns.enumerated() where !mergedTurns.contains(index) {
-            cues.append(.init(distance: turn.distance, direction: turn.direction, isJunction: false))
+            cues.append(.init(distance: turn.distance, direction: turn.direction))
         }
         return cues.sorted { $0.distance < $1.distance }
     }

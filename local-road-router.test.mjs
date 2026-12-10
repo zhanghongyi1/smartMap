@@ -313,3 +313,22 @@ test('keeps marked merging lanes visible at a single continuation', () => {
     { directions: [], selected: false }, { directions: ['向左并道'], selected: false },
   ]);
 });
+
+test('built-in 软件园北街 data only allows eastbound travel from 旺科东路 to 东北旺西路', () => {
+  const datasets = [
+    JSON.parse(readFileSync('local-road-network.json')),
+    ...['local-road-tiles', 'ios/Resources/local-road-tiles'].map(folder =>
+      JSON.parse(gunzipSync(readFileSync(`${folder}/2325-800.json.gz`))))
+  ];
+  for (const { elements } of datasets) {
+    const street = elements.filter(element => element.type === 'way' && element.tags?.name === '软件园北街');
+    const nodeIDs = new Set(street.flatMap(element => element.nodes));
+    const nodes = elements.filter(element => element.type === 'node' && nodeIDs.has(element.id));
+    const at = id => toGcj02(nodes.find(node => node.id === id));
+    const west = at(10831504320), east = at(11634020877), outside = at(5494110788);
+    const route = (from, to) => routeOnLocalRoads([...nodes, ...street], [], from, to, { snapLimitMeters: 5 }).route;
+    assert.ok(route(west, east));
+    assert.ok(!route(east, west));
+    assert.ok(route(west, outside));
+  }
+});

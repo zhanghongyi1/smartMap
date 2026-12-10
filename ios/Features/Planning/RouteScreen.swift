@@ -137,7 +137,7 @@ struct RouteScreen: View {
     }
 
     var body: some View {
-        NavigationStack {
+        updateBlocking(NavigationStack {
             if let result {
                 let choices = Array((result.alternatives ?? [result]).prefix(2))
                 let selected = min(selectedRouteIndex, choices.count - 1)
@@ -208,7 +208,7 @@ struct RouteScreen: View {
                     }
                     .toolbar(.hidden, for: .navigationBar)
             }
-        }
+        })
         .confirmationDialog("地图选点", isPresented: $showingMapPick, titleVisibility: .visible, presenting: pickedPoint) { point in
             Button("设为起点") { setEndpoint(.origin, name: "地图选点", point: point) }
             Button("设为终点") {
@@ -216,8 +216,8 @@ struct RouteScreen: View {
                 interactionStatus = "已将地图选点设为目的地"
             }
         }
-        .sheet(isPresented: $showingSettings) { settings }
-        .sheet(isPresented: $showingFavorites) { favoriteRoutesSheet }
+        .sheet(isPresented: $showingSettings) { updateBlocking(settings) }
+        .sheet(isPresented: $showingFavorites) { updateBlocking(favoriteRoutesSheet) }
         .alert("常用路线", isPresented: Binding(
             get: { favoriteMessage != nil },
             set: { if !$0 { favoriteMessage = nil } }
@@ -226,7 +226,7 @@ struct RouteScreen: View {
         } message: {
             Text(favoriteMessage ?? "")
         }
-        .fullScreenCover(isPresented: $showingRecentDestinations) { recentDestinationSheet }
+        .fullScreenCover(isPresented: $showingRecentDestinations) { updateBlocking(recentDestinationSheet) }
         .task(id: suggestionQuery) { [query = suggestionQuery] in
             await placeSearch.load(query, key: tencentServiceKey) { query == suggestionQuery }
         }
@@ -378,7 +378,7 @@ struct RouteScreen: View {
         if suggestionQuery == nil && task == nil && !waitingToPlan,
            error != nil || (usingLiveOrigin && location.isLocating && liveOriginFix == nil) ||
            location.message != nil || interactionStatus != nil || (cameraMarkerLoadFailed && cameraMarkers.isEmpty) ||
-           cameraRefreshTask != nil || cameraRefreshStatus != nil {
+           cameraRefreshStatus != nil {
             VStack(alignment: .leading, spacing: 5) {
                 if let error {
                     Label(error, systemImage: "exclamationmark.circle")
@@ -404,8 +404,6 @@ struct RouteScreen: View {
                     Label(interactionStatus, systemImage: "info.circle")
                 } else if cameraMarkerLoadFailed && cameraMarkers.isEmpty {
                     Label("无法读取地图避让点位", systemImage: "exclamationmark.circle")
-                } else if cameraRefreshTask != nil {
-                    ProgressView("正在更新避让点位…")
                 } else if let cameraRefreshStatus {
                     Text(cameraRefreshStatus.components(separatedBy: "\n")[0])
                 }
@@ -839,13 +837,8 @@ struct RouteScreen: View {
                 Section("地图数据") {
                     Label("已内置北京全境离线路网", systemImage: "map")
                         .font(.footnote).foregroundStyle(.secondary)
-                    if updateTask != nil {
-                        ProgressView("正在下载周边路网…")
-                        Button("取消路网下载", role: .cancel) { updateTask?.cancel() }
-                    } else {
-                        Button("下载起终点周边路网", systemImage: "arrow.down.circle", action: updateRoadData)
-                            .disabled(task != nil || location.isLocating)
-                    }
+                    Button("下载起终点周边路网", systemImage: "arrow.down.circle", action: updateRoadData)
+                        .disabled(task != nil || location.isLocating)
                     if let updateStatus {
                         Text(updateStatus).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -854,12 +847,7 @@ struct RouteScreen: View {
                         .font(.footnote)
                 }
                 Section("避让点位") {
-                    if cameraRefreshTask != nil {
-                        ProgressView("正在更新避让点位…")
-                        Button("取消点位更新", role: .cancel) { cameraRefreshTask?.cancel() }
-                    } else {
-                        Button("更新避让点位", systemImage: "arrow.clockwise", action: refreshCameraData)
-                    }
+                    Button("更新避让点位", systemImage: "arrow.clockwise", action: refreshCameraData)
                     if let cameraRefreshStatus {
                         Text(cameraRefreshStatus).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -905,6 +893,44 @@ struct RouteScreen: View {
         } catch {
             importError = "无法导入路线。请选择 SmartMap 导出的 GCJ-02 JSON。"
         }
+    }
+
+    private func updateBlocking<Content: View>(_ content: Content) -> some View {
+        let updatingRoads = updateTask != nil
+        let updatingCameras = cameraRefreshTask != nil
+        let isUpdating = updatingRoads || updatingCameras
+        return content
+            .disabled(isUpdating)
+            .accessibilityHidden(isUpdating)
+            .overlay {
+                if isUpdating {
+                    ZStack {
+                        Color.black.opacity(0.45)
+                            .ignoresSafeArea()
+                            .accessibilityHidden(true)
+                        VStack(spacing: 18) {
+                            if updatingRoads {
+                                ProgressView("正在下载周边路网…")
+                            }
+                            if updatingCameras {
+                                ProgressView("正在更新避让点位…")
+                            }
+                            Button("取消更新", role: .cancel) {
+                                updateTask?.cancel()
+                                cameraRefreshTask?.cancel()
+                            }
+                            .controlSize(.large)
+                            .buttonStyle(.bordered)
+                        }
+                        .font(.headline)
+                        .padding(24)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+                        .padding(20)
+                        .accessibilityIdentifier("dataUpdateOverlay")
+                    }
+                }
+            }
+            .interactiveDismissDisabled(isUpdating)
     }
 
     private func refreshCameraData() {

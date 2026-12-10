@@ -1,4 +1,7 @@
 import AVFoundation
+#if DEBUG
+import OSLog
+#endif
 
 enum NavigationVoice {
     static let enabledKey = "smartmap.navigationVoiceEnabled"
@@ -13,9 +16,23 @@ enum NavigationVoice {
         }
         .first ?? AVSpeechSynthesisVoice(language: "zh-CN")
 
-    static func makeSynthesizer() -> AVSpeechSynthesizer {
+    #if DEBUG
+    static let trace = Logger(subsystem: "com.smartmap.ios", category: "NavigationTiming")
+    private static let playbackTrace = PlaybackTrace()
+
+    private final class PlaybackTrace: NSObject, AVSpeechSynthesizerDelegate {
+        func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+            NavigationVoice.trace.debug("Speech started=\(Date().timeIntervalSince1970)")
+        }
+    }
+    #endif
+
+    static func makeSynthesizer(tracePlayback: Bool = false) -> AVSpeechSynthesizer {
         let synthesizer = AVSpeechSynthesizer()
         synthesizer.usesApplicationAudioSession = false
+        #if DEBUG
+        if tracePlayback { synthesizer.delegate = playbackTrace }
+        #endif
         return synthesizer
     }
 

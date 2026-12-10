@@ -32,10 +32,12 @@ struct LaneMergeArrow: Shape {
 }
 
 struct MapControlLayout: ViewModifier {
+    var large = false
+
     func body(content: Content) -> some View {
         content
-            .font(.body.weight(.semibold))
-            .frame(width: 46, height: 46)
+            .font(large ? .title2.bold() : .body.weight(.semibold))
+            .frame(width: large ? 60 : 46, height: large ? 60 : 46)
             .foregroundStyle(NavigationPalette.accent)
             .background(NavigationPalette.controlFill, in: RoundedRectangle(cornerRadius: 12))
             .contentShape(Rectangle())
@@ -155,7 +157,6 @@ struct ManeuverInstruction: View {
     let direction: String
     let symbol: String
     let onDarkPanel: Bool
-    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var numberSize = 39.0
     @ScaledMetric(relativeTo: .title) private var arrowSize = 34.0
 
@@ -177,18 +178,17 @@ struct ManeuverInstruction: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(distance)
-                        .font(.system(size: numberSize, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: onDarkPanel ? numberSize * 1.28 : numberSize, weight: .bold, design: .rounded).monospacedDigit())
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
                     Text(unit)
-                        .font(.body.weight(.semibold))
+                        .font(onDarkPanel ? .title3.bold() : .body.weight(.semibold))
                         .foregroundStyle(.secondary)
                         .fixedSize()
                 }
                 Text(direction)
-                    .font(.title3.weight(.semibold))
-                    .lineLimit(onDarkPanel && !typeSize.isAccessibilitySize ? 1 : nil)
-                    .truncationMode(.tail)
+                    .font(onDarkPanel ? .title2.bold() : .title3.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .ignore)

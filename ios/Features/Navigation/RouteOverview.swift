@@ -39,7 +39,7 @@ struct RouteOverview: View {
     @State private var simulationGuidance = ManeuverSpeech()
     @AppStorage(NavigationVoice.rateKey) private var voiceRate = NavigationVoice.normalRate
     @State private var showingVoiceSettings = false
-    @State private var speech = NavigationVoice.makeSynthesizer()
+    @State private var speech = NavigationVoice.makeSynthesizer(tracePlayback: true)
     @State private var showingPoints = false
     @State private var showingRouteDetails = false
     @State private var roadLabels: [CustomRoute.Point: TencentRoadLabels] = [:]
@@ -77,7 +77,7 @@ struct RouteOverview: View {
     }
 
     private var liveFix: CurrentLocation.Fix? {
-        guard location.hasPreciseLocation, let fix = location.latest, fix.isUsableForNavigation() else { return nil }
+        guard location.hasPreciseLocation, let fix = location.latest, fix.isUsableForNavigation(maximumAge: CurrentLocation.liveFixMaximumAge) else { return nil }
         return fix
     }
 
@@ -279,11 +279,11 @@ struct RouteOverview: View {
                 distance = min(track.length, distance + min(seconds, 0.25) * speed * simulationSpeedKPH / 3.6)
                 if voice, let prompt = simulationGuidance.prompt(on: result, progress: distance,
                                                                  speed: speed * simulationSpeedKPH / 3.6) {
-                    speak(prompt)
+                    speak(prompt, interrupt: true)
                 }
                 if distance >= track.length {
                     running = false
-                    speak(ManeuverSpeech.arrival(for: result))
+                    speak(ManeuverSpeech.arrival(for: result), interrupt: true)
                     return
                 }
             }
@@ -291,14 +291,14 @@ struct RouteOverview: View {
         .task(id: live) {
             guard live else { return }
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 if liveFix == nil { waitForNavigationFix() }
             }
         }
         .onReceive(location.$latest) { fix in
             guard live else { return }
             if returnNeedsLocation, !rerouting, let onReturn, location.hasPreciseLocation,
-               let fix, fix.isUsableForNavigation() {
+               let fix, fix.isUsableForNavigation(maximumAge: CurrentLocation.liveFixMaximumAge) {
                 returnNeedsLocation = false
                 NavigationVoice.stop(speech)
                 onReturn(fix)
@@ -342,7 +342,7 @@ struct RouteOverview: View {
     private func receiveNavigationFix(_ fix: CurrentLocation.Fix) {
         guard result.isVerifiedLocalRoute, !rerouting else { return }
         guard location.hasPreciseLocation else { waitForNavigationFix(); return }
-        if checkingLiveStart, fix.isUsableForNavigation() {
+        if checkingLiveStart, fix.isUsableForNavigation(maximumAge: CurrentLocation.liveFixMaximumAge) {
             checkingLiveStart = false
             if let origin = plannedLiveOrigin {
                 let latitude = fix.point.latitude
@@ -356,16 +356,22 @@ struct RouteOverview: View {
             }
         }
         let previous = navigation.state
+        #if DEBUG
+        let receivedAt = Date()
+        #endif
         let text = navigation.update(fix, track: track, route: result,
                                      announceTurns: voice && !rerouting && scenePhase == .active)
         if scenePhase == .active, !RoadFenceStore.shared.outside, navigation.takeAutomaticReroute(for: fix) {
             NavigationVoice.stop(speech)
-            speak("已偏航，正在重新规划。")
+            speak("已偏航，正在从当前位置重新规划避让路线。", interrupt: true)
             onReroute(fix)
             return
         }
         if let text {
-            speak(text)
+            #if DEBUG
+            NavigationVoice.trace.debug("Guidance fix=\(fix.timestamp.timeIntervalSince1970) received=\(receivedAt.timeIntervalSince1970) ready=\(Date().timeIntervalSince1970) routeMeters=\(navigation.activeDistance ?? -1) accuracy=\(fix.accuracy)")
+            #endif
+            speak(text, interrupt: true)
         } else if previous == .onRoute && navigation.state != .onRoute {
             NavigationVoice.stop(speech)
         }
@@ -388,10 +394,10 @@ struct RouteOverview: View {
     private var liveStatus: String {
         if navigation.state != .arrived, let message = location.message { return message }
         switch navigation.state {
-        case .waiting: return "正在获取可靠的 GPS 位置…"
-        case .offRoute: return "已偏离规划路线"
-        case .arrived: return "已到达路线终点"
-        case .onRoute: return "沿规划路线行驶"
+        case .waiting: return "等待定位…"
+        case .offRoute: return "已偏航"
+        case .arrived: return "已到达"
+        case .onRoute: return "沿路线行驶"
         }
     }
 
@@ -416,7 +422,7 @@ struct RouteOverview: View {
         if rerouting {
             ProgressView(returning ? "正在规划返航路线…" : "正在从当前位置重新规划…")
         } else if live {
-            Text(liveStatus).font(.headline)
+            Text(liveStatus).font(.title2.bold())
             if navigation.state == .arrived, let notice = result.destinationGapNotice {
                 Text(notice).font(.footnote)
             } else if location.hasLocationAccess, !location.hasPreciseLocation {
@@ -428,7 +434,7 @@ struct RouteOverview: View {
                 }.font(.footnote)
             }
         } else if simulating {
-            Text(distance >= track.length ? "已到达路线终点" : "沿当前道路行驶").font(.headline)
+            Text(distance >= track.length ? "已到达" : "继续直行").font(.title2.bold())
         } else {
             Text("沿规划路线行驶").font(.headline)
         }
@@ -439,7 +445,7 @@ struct RouteOverview: View {
         let tencentTitle = labels?.intersection ?? labels?.street
         let localTitle = nextManeuver?.roadName
         let roadTitle = tencentTitle ?? localTitle.flatMap { $0.isEmpty ? nil : $0 }
-        return NavigationManeuverCard(roadTitle: roadTitle ?? (driving ? result.route.destinationName : nil),
+        return NavigationManeuverCard(roadTitle: driving ? nil : roadTitle,
                                       showsTencentAttribution: tencentTitle != nil,
                                       driving: driving) {
             if !rerouting, let maneuver = nextManeuver, let progress {
@@ -454,7 +460,7 @@ struct RouteOverview: View {
         } guidance: {
             if !rerouting, let progress, progress < track.length {
                 if driving {
-                    drivingLanes(at: progress)
+                    junctionGuidance(at: progress, within: 250)
                 } else {
                     junctionGuidance(at: progress, within: 350)
                 }
@@ -487,23 +493,30 @@ struct RouteOverview: View {
 
     private var navigationFooter: some View {
         VStack(spacing: 9) {
-            if typeSize.isAccessibilitySize {
-                tripEstimate
+            if showsOverview || browsingMap {
+                Button {
+                    showsOverview = false
+                    browsingMap = false
+                    recenterCamera += 1
+                } label: {
+                    Label("继续导航", systemImage: "location.fill")
+                        .font(.title2.bold())
+                        .frame(maxWidth: .infinity, minHeight: 56)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("resumeNavigation")
             }
+            tripEstimate
             HStack(spacing: 8) {
                 Button {
                     exitNavigation()
                 } label: {
                     Image(systemName: "xmark")
-                        .modifier(MapControlLayout())
+                        .modifier(MapControlLayout(large: driving))
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel("退出导航")
-                if typeSize.isAccessibilitySize {
-                    Spacer(minLength: 0)
-                } else {
-                    tripEstimate.frame(maxWidth: .infinity)
-                }
+                Spacer(minLength: 0)
                 speedBadge
                 returnControl
                 options(titled: true)
@@ -538,7 +551,7 @@ struct RouteOverview: View {
                 onReturn(liveFix)
             } label: {
                 Image(systemName: returnNeedsLocation ? "xmark" : "arrow.uturn.backward")
-                    .modifier(MapControlLayout())
+                    .modifier(MapControlLayout(large: driving))
             }
             .buttonStyle(.plain)
             .disabled(rerouting)
@@ -588,31 +601,46 @@ struct RouteOverview: View {
         if rerouting { onBack() }
     }
 
+    @ViewBuilder
     private var simulationControl: some View {
-        Button(running ? "暂停模拟" : distance >= track.length ? "再开一遍" :
-               distance > 0 ? "继续模拟" : "模拟开车", systemImage: running ? "pause.fill" : "play.fill") {
-            guard result.isVerifiedLocalRoute else { return }
-            if running {
-                pause()
-            } else {
-                let starting = !simulating || distance >= track.length
-                if distance >= track.length { distance = 0; simulationGuidance = ManeuverSpeech() }
-                if !simulating {
-                    showsOverview = false
-                    browsingMap = false
-                }
-                simulating = true
-                if starting && voice {
-                    let direction = simulationGuidance.prompt(on: result, progress: distance,
-                                                              speed: speed * simulationSpeedKPH / 3.6)
-                    speak("开始模拟导航。" + (direction ?? ""))
-                }
-                running = true
+        let title = running ? "暂停模拟" : distance >= track.length ? "再开一遍"
+            : distance > 0 ? "继续模拟" : "模拟开车"
+        let symbol = running ? "pause.fill" : "play.fill"
+        if simulating {
+            Button(action: toggleSimulation) {
+                Label(title, systemImage: symbol)
+                    .font(.title2.bold())
+                    .frame(maxWidth: .infinity, minHeight: 56)
             }
+            .buttonStyle(.borderedProminent)
+            .disabled(rerouting || !result.isVerifiedLocalRoute)
+        } else {
+            Button(title, systemImage: symbol, action: toggleSimulation)
+                .buttonStyle(.borderless)
+                .controlSize(.large)
+                .disabled(rerouting || !result.isVerifiedLocalRoute)
         }
-        .buttonStyle(.borderless)
-        .controlSize(.large)
-        .disabled(rerouting || !result.isVerifiedLocalRoute)
+    }
+
+    private func toggleSimulation() {
+        guard result.isVerifiedLocalRoute else { return }
+        if running {
+            pause()
+        } else {
+            let starting = !simulating || distance >= track.length
+            if distance >= track.length { distance = 0; simulationGuidance = ManeuverSpeech() }
+            if !simulating {
+                showsOverview = false
+                browsingMap = false
+            }
+            simulating = true
+            if starting && voice {
+                let direction = simulationGuidance.prompt(on: result, progress: distance,
+                                                          speed: speed * simulationSpeedKPH / 3.6)
+                speak("开始模拟导航。" + (direction ?? ""))
+            }
+            running = true
+        }
     }
 
     private var routeCard: some View {
@@ -744,32 +772,6 @@ struct RouteOverview: View {
     }
 
     @ViewBuilder
-    private func drivingLanes(at progress: Double) -> some View {
-        let currentCount = result.roadSection(at: progress, distances: track.distances)?.laneCount
-        let next = result.junctions?.first {
-            let remaining = $0.distance - progress
-            return $0.isRelevant && remaining > 0 && remaining <= 250
-        }
-        VStack(alignment: .leading, spacing: 6) {
-            Text(currentCount.map { "当前道路 · 同向 \($0) 车道" } ?? "当前道路 · 同向车道数未标注")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("currentLaneCount")
-            if let next {
-                if let lanes = next.lanes, !lanes.isEmpty {
-                    laneGuidance(lanes, remaining: next.distance - progress)
-                } else {
-                    let count = next.laneCount.map { "同向 \($0) 车道" } ?? "车道数未标注"
-                    Text("前方路口 · \(count) · 推荐车道未标注")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
     private func junctionGuidance(at progress: Double, within meters: Double) -> some View {
         let canShow = !live || navigation.state == .onRoute
         let junction = result.junctions?.first {
@@ -782,15 +784,16 @@ struct RouteOverview: View {
         }
         if canShow && (junction != nil || signal != nil) {
             VStack(alignment: .leading, spacing: 5) {
-                if let junction, let lanes = junction.lanes {
+                if let junction, let lanes = junction.lanes, !lanes.isEmpty {
                     laneGuidance(lanes, remaining: junction.distance - progress)
                 } else if let junction {
                     let title = junction.guidanceDirection.map { "前方 \(Int(ceil(junction.distance - progress))) 米 · \($0)" }
                         ?? "前方 \(Int(ceil(junction.distance - progress))) 米路口 · \(junction.branches.count) 条可驶出道路"
-                    Text(title)
-                        .font(.footnote.weight(.medium))
                     if !driving {
-                        ViewThatFits(in: .horizontal) {
+                        Text(title).font(.footnote.weight(.medium))
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        if !driving {
                             HStack(spacing: 4) {
                                 ForEach(Array(junction.branches.enumerated()), id: \.offset) { _, branch in
                                     let direction = branch.selected ? (junction.guidanceDirection ?? branch.direction) : branch.direction
@@ -804,17 +807,25 @@ struct RouteOverview: View {
                                         .accessibilityAddTraits(branch.selected ? .isSelected : [])
                                 }
                             }
-                            if let selected = junction.branches.first(where: \.selected) {
-                                let direction = junction.guidanceDirection ?? selected.direction
-                                Label("本路线\(direction)", systemImage: turnSymbol(direction))
-                                    .font(.footnote.bold())
+                        }
+                        HStack(spacing: 4) {
+                            ForEach(Array(junction.branches.enumerated()), id: \.offset) { _, branch in
+                                let direction = branch.selected ? (junction.guidanceDirection ?? branch.direction) : branch.direction
+                                Image(systemName: turnSymbol(direction))
+                                    .font(.footnote.weight(.bold))
+                                    .padding(6)
+                                    .foregroundStyle(branch.selected ? NavigationPalette.onAccent : .secondary)
+                                    .background(branch.selected ? NavigationPalette.accent
+                                                : Color.secondary.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
+                                    .accessibilityLabel(direction)
+                                    .accessibilityAddTraits(branch.selected ? .isSelected : [])
                             }
                         }
                     }
                 }
                 if let signal {
                     Label {
-                        Text("前方 \(Int(ceil(signal - progress))) 米有信号灯")
+                        Text("信号灯 · \(Int(ceil(signal - progress))) 米")
                     } icon: {
                         VStack(spacing: 1) {
                             Circle().fill(.red)
@@ -826,7 +837,7 @@ struct RouteOverview: View {
                         .background(.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 3))
                         .accessibilityHidden(true)
                     }
-                    .font(.footnote.weight(.medium))
+                    .font(driving ? .headline : .footnote.weight(.medium))
                     .foregroundStyle(.secondary)
                 }
             }
@@ -839,12 +850,16 @@ struct RouteOverview: View {
         let recommendation = recommended.isEmpty ? "推荐车道未标注"
             : "走左起第 \(recommended.joined(separator: "、")) 车道"
         return VStack(alignment: .leading, spacing: 5) {
-            Text("前方 \(Int(ceil(remaining))) 米 · 同向 \(lanes.count) 车道")
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-            Text(recommendation)
-                .font(.subheadline.weight(.semibold))
-                .accessibilityIdentifier("recommendedLaneNumbers")
+            if !driving {
+                Text("前方 \(Int(ceil(remaining))) 米 · 同向 \(lanes.count) 车道")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            if !driving || !recommended.isEmpty {
+                Text(recommendation)
+                    .font(driving ? .title3.bold() : .subheadline.weight(.semibold))
+                    .accessibilityIdentifier("recommendedLaneNumbers")
+            }
             if driving && scenePhase == .active && !reduceMotion && !recommended.isEmpty {
                 TimelineView(.animation(minimumInterval: 1.0 / 15.0)) { context in
                     let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
@@ -926,22 +941,18 @@ struct RouteOverview: View {
     private func options(titled: Bool) -> some View {
         Menu {
             if driving {
-                if showsOverview || browsingMap {
-                    Button("继续导航", systemImage: "location.fill") {
-                        showsOverview = false
-                        browsingMap = false
-                        recenterCamera += 1
-                    }
-                } else {
+                if !showsOverview && !browsingMap {
                     Button("全程概览", systemImage: "point.topleft.down.to.point.bottomright.curvepath") {
                         showsOverview = true
                     }
                 }
-                if live, navigation.state == .offRoute, let fix = liveFix, !rerouting {
-                    Button("从当前位置重新规划", systemImage: "arrow.clockwise") {
-                        NavigationVoice.stop(speech)
+                if live, navigation.state == .offRoute, !rerouting {
+                    Button("从当前位置重新规划避让路线", systemImage: "arrow.clockwise") {
+                        guard let fix = liveFix else { return }
+                        speak("正在从当前位置重新规划避让路线。", interrupt: true)
                         onReroute(fix)
                     }
+                    .disabled(liveFix == nil)
                 }
             }
             if result.isVerifiedLocalRoute {
@@ -979,7 +990,7 @@ struct RouteOverview: View {
         } label: {
             if titled {
                 Image(systemName: "slider.horizontal.3")
-                    .modifier(MapControlLayout())
+                    .modifier(MapControlLayout(large: driving))
                     .accessibilityLabel("导航设置")
             } else {
                 Label("路线选项", systemImage: "ellipsis.circle")
@@ -1010,8 +1021,8 @@ struct RouteOverview: View {
         NavigationVoice.stop(speech)
     }
 
-    private func speak(_ text: String) {
+    private func speak(_ text: String, interrupt: Bool = false) {
         guard voice, scenePhase == .active else { return }
-        NavigationVoice.play(text, rate: voiceRate, using: speech, interrupt: false)
+        NavigationVoice.play(text, rate: voiceRate, using: speech, interrupt: interrupt)
     }
 }

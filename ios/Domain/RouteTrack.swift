@@ -75,7 +75,10 @@ struct RouteTrack {
         var bestScore = Double.infinity
         var match: Double?
         let scale = 111_195 * cos(point.latitude * .pi / 180)
-        for index in points.indices.dropFirst() {
+        let first = max(1, segmentEnd(after: allowed.lowerBound.nextDown))
+        let end = min(points.count, segmentEnd(after: allowed.upperBound) + 1)
+        guard first < end else { return nil }
+        for index in first..<end {
             let a = points[index - 1], b = points[index]
             let x = (b.longitude - a.longitude) * scale
             let y = (b.latitude - a.latitude) * 111_195

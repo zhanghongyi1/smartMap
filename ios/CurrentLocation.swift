@@ -10,8 +10,8 @@ final class CurrentLocation: NSObject, ObservableObject, CLLocationManagerDelega
         let timestamp: Date
         var speedMetersPerSecond: Double? = nil
 
-        func isUsableForNavigation(at now: Date = .now) -> Bool {
-            accuracy > 0 && accuracy <= 50 && abs(timestamp.timeIntervalSince(now)) <= 15
+        func isUsableForNavigation(at now: Date = .now, maximumAge: TimeInterval = 15) -> Bool {
+            accuracy > 0 && accuracy <= 50 && abs(timestamp.timeIntervalSince(now)) <= maximumAge
         }
 
         var originText: String {
@@ -27,9 +27,12 @@ final class CurrentLocation: NSObject, ObservableObject, CLLocationManagerDelega
     @Published private(set) var authorization: CLAuthorizationStatus = .notDetermined
     @Published private(set) var hasPreciseLocation = false
 
+    static let liveFixMaximumAge: TimeInterval = 5
+
     private let manager = CLLocationManager()
     private var foreground = true
     private var updating = false
+    private var trackingForNavigation = false
     private var allowsNavigationInBackground = false
 
     var hasLocationAccess: Bool { authorization == .authorizedWhenInUse || authorization == .authorizedAlways }
@@ -45,6 +48,7 @@ final class CurrentLocation: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     func locate(forNavigation: Bool = false, continueInBackground: Bool = false) {
+        trackingForNavigation = forNavigation
         allowsNavigationInBackground = forNavigation && continueInBackground
         manager.desiredAccuracy = forNavigation ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyBest
         wantsTracking = true
@@ -83,9 +87,17 @@ final class CurrentLocation: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard wantsTracking, foreground || allowsNavigationInBackground, let location = locations.last,
-              location.horizontalAccuracy >= 0,
-              abs(location.timestamp.timeIntervalSinceNow) <= 15 else { return }
+        guard wantsTracking, foreground || allowsNavigationInBackground else { return }
+        let now = Date()
+        let maximumAge = trackingForNavigation ? Self.liveFixMaximumAge : 15
+        let requiresNavigationAccuracy = trackingForNavigation
+        let previousTimestamp = latest?.timestamp ?? .distantPast
+        guard let location = locations.lazy.filter({
+            $0.horizontalAccuracy > 0 &&
+                (!requiresNavigationAccuracy || $0.horizontalAccuracy <= 50) &&
+                abs($0.timestamp.timeIntervalSince(now)) <= maximumAge &&
+                $0.timestamp > previousTimestamp
+        }).max(by: { $0.timestamp < $1.timestamp }) else { return }
         do {
             let point = try MainActor.assumeIsolated { try RouteEngine.convertLocation(latitude: location.coordinate.latitude,
                                                        longitude: location.coordinate.longitude) }
@@ -98,6 +110,12 @@ final class CurrentLocation: NSObject, ObservableObject, CLLocationManagerDelega
                 ? location.speed : nil
             let fix = Fix(point: point, accuracy: location.horizontalAccuracy, motion: motion, timestamp: location.timestamp,
                           speedMetersPerSecond: speed)
+            #if DEBUG
+            if trackingForNavigation {
+                let previousSample = latest?.timestamp ?? location.timestamp
+                NavigationVoice.trace.debug("Location fix=\(location.timestamp.timeIntervalSince1970) callback=\(now.timeIntervalSince1970) interval=\(location.timestamp.timeIntervalSince(previousSample)) accuracy=\(location.horizontalAccuracy)")
+            }
+            #endif
             latest = fix
             isLocating = false
             let approximate = manager.accuracyAuthorization == .reducedAccuracy
