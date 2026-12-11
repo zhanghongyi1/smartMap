@@ -213,6 +213,13 @@ export function createRouteReplay(coordinates, roadNames = [], roadClasses = [])
     };
   }
 
+  function viewBearingAt(distance) {
+    const bearing = segmentBearing(pointAt(distance - 18), pointAt(distance + 18));
+    if (bearing !== null) return bearing;
+    const index = segmentIndexAt(distance);
+    return segmentBearing(stops[index].point, stops[index + 1].point);
+  }
+
   function headingChangeAt({ point, distance }, window) {
     const incoming = segmentBearing(pointAt(distance - window), point);
     const outgoing = segmentBearing(point, pointAt(distance + window));
@@ -320,7 +327,7 @@ export function createRouteReplay(coordinates, roadNames = [], roadClasses = [])
     lastClassEnd = distances[i];
   }
   turnPoints.sort((a, b) => a.distance - b.distance);
-  return { length, pointAt, turns: turnPoints };
+  return { length, pointAt, viewBearingAt, turns: turnPoints };
 }
 
 export const simulationSpeedMetersPerSecond = 50 / 3.6;

@@ -1,7 +1,60 @@
 const { createRouteReplay, simulationSpeedMetersPerSecond } = require('../engine/route-planner');
 
 const turnAudio = {'左转':'left', '右转':'right', '掉头':'uturn'};
-const simulationRate = 4;
+const maneuverAudio = {
+  ...turnAudio, 调头:'uturn', 偏左转:'keep-left', 偏右转:'keep-right',
+  走左侧分岔:'fork-left', 走右侧分岔:'fork-right', 走中间分岔:'fork-middle',
+  走右转专用道:'right-lane', 进入环岛:'roundabout', 驶入匝道:'ramp', 匝道:'ramp',
+  驶入主路:'main-road', 汇入主路:'main-road', 驶入辅路:'side-road', 汇入辅路:'side-road',
+};
+const simulationRate = 5;
+const maxFixAge = 15000;
+
+const meters = (a, b) => Math.hypot((a.latitude-b.latitude)*111195,
+  (a.longitude-b.longitude)*111195*Math.cos(a.latitude*Math.PI/180));
+
+function usableFix(fix, now = Date.now()) {
+  const time = fix?.timestamp ?? now;
+  return Number.isFinite(fix?.latitude) && Number.isFinite(fix?.longitude)
+    && fix.accuracy > 0 && fix.accuracy <= 50
+    && time >= now - maxFixAge && time <= now + 5000;
+}
+
+function destinationNotice(route) {
+  return route.destinationGapMeters >= 80
+    ? '已到达驾车终点，距目的地约 ' + Math.round(route.destinationGapMeters) + ' 米，请确认入口。'
+    : '已到达路线终点';
+}
+
+function createTripProgress(route, length) {
+  const stops = [];
+  let distance = 0;
+  let seconds = 0;
+  const hasSegmentTimes = route.segmentSeconds?.length === route.coordinates.length - 1
+    && route.segmentSeconds.every(value => Number.isFinite(value) && value >= 0);
+  for (let index = 1; index < route.coordinates.length; index++) {
+    const step = meters(route.coordinates[index], route.coordinates[index - 1]);
+    const time = hasSegmentTimes ? route.segmentSeconds[index - 1] : 0;
+    if (step > 0) stops.push({distance, seconds, step, time, road:route.roadNames?.[index] || ''});
+    distance += step;
+    seconds += time;
+  }
+  return progress => {
+    const remaining = Math.max(0, length - progress);
+    let low = 0, high = stops.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      const stop = stops[middle];
+      if (progress >= stop.distance + stop.step) low = middle + 1;
+      else high = middle;
+    }
+    const stop = stops[low];
+    const remainingSeconds = stop && hasSegmentTimes
+      ? Math.max(0, seconds - stop.seconds - stop.time * Math.max(0, progress - stop.distance) / stop.step)
+      : (route.durationSeconds || 0) * remaining / Math.max(1, length);
+    return {progress, length, remaining, remainingSeconds, currentRoad:stop?.road || ''};
+  };
+}
 
 function createRouteCues(route, length) {
   const turns = route.turns.map(turn => ({...turn}));
@@ -15,25 +68,39 @@ function createRouteCues(route, length) {
     } else {
       turns.push({
         distance:junction.distance,
-        direction:direction || junction.branches.find(branch => branch.selected)?.direction || '直行',
+        direction:direction || junction.branches?.find(branch => branch.selected)?.direction || '直行',
         roadName:junction.connection?.roadName,
         lanes:junction.lanes,
       });
     }
   }
   turns.sort((a, b) => a.distance - b.distance);
-  const spoken = new Set();
-  return progress => {
-    const turn = turns.find(item => item.distance > progress && item.distance - progress < 100);
+  const announced = new Set(), executed = new Set();
+  return (progress, speed = 0, fixAge = 0) => {
+    const turn = turns.find(item => item.distance > progress && item.distance - progress <= 250);
     if (!turn) return {text:`沿路线行驶，剩余约${Math.round(Math.max(0, length - progress))}米`};
 
-    const audio = spoken.has(turn.distance) ? undefined : turnAudio[turn.direction];
-    spoken.add(turn.distance);
+    const direction = turn.guidance || turn.direction;
+    const type = maneuverAudio[direction];
+    const remaining = turn.distance - progress - speed * fixAge;
+    const executionDistance = Math.min(65, Math.max(12, speed * 3));
+    let audio;
+    if (type && remaining <= executionDistance && !executed.has(turn)) {
+      executed.add(turn);
+      announced.add(turn);
+      audio = `now-${type}`;
+    } else if (type && !announced.has(turn)) {
+      const preparation = /匝道|汇入|分岔|[掉调]头/.test(direction);
+      if (remaining <= Math.max(preparation ? 120 : 100, speed * (preparation ? 12 : 9))) {
+        announced.add(turn);
+        audio = type;
+      }
+    }
     const laneText = turn.lanes?.map((lane, index) =>
       `${index + 1}.${lane.directions.join('/') || '方向未知'}${lane.selected ? '（推荐）' : ''}`).join(' · ');
     return {
       text:`前方约${Math.round(turn.distance-progress)}米${turn.guidance || turn.direction} ${turn.roadName || ''}`.trim(),
-      audio, laneText,
+      audio, laneText, lanes:turn.lanes || [],
     };
   };
 }
@@ -42,27 +109,29 @@ function createSimulation(route) {
   const replay = createRouteReplay(route.coordinates);
   if (!replay) throw Error('路线数据不完整，请重新规划');
   const cueAt = createRouteCues(route, replay.length);
-  return elapsedMs => {
-    const distance = Math.min(replay.length, elapsedMs / 1000 * simulationSpeedMetersPerSecond * simulationRate);
+  const tripAt = createTripProgress(route, replay.length);
+  return (elapsedMs, rate = simulationRate) => {
+    const distance = Math.min(replay.length, elapsedMs / 1000 * simulationSpeedMetersPerSecond * rate);
     const position = replay.pointAt(distance);
     const cue = distance >= replay.length
-      ? {text:'已到达路线终点', audio:'arrived', arrived:true}
-      : cueAt(distance);
-    return {position, ...cue};
+      ? {text:destinationNotice(route), audio:'arrived', arrived:true}
+      : cueAt(distance, simulationSpeedMetersPerSecond);
+    return {position, bearing:replay.viewBearingAt(distance), ...tripAt(distance), ...cue};
   };
 }
 
-const meters = (a, b) => Math.hypot((a.latitude-b.latitude)*111195,
-  (a.longitude-b.longitude)*111195*Math.cos(a.latitude*Math.PI/180));
 function createNavigation(route) {
   const points = route.coordinates, lengths = [0];
+  const replay = createRouteReplay(points);
   for (let i=1;i<points.length;i++) lengths.push(lengths[i-1]+meters(points[i-1],points[i]));
-  let progress=0, lastTime=0, misses=0, arrived=false;
-  const cueAt = createRouteCues(route, lengths[lengths.length - 1]);
+  let progress=0, lastTime=0, matchedAt=0, unmatchedAt=null, offRoute=false, requestedReroute=false, arrived=false;
+  const length = lengths[lengths.length - 1];
+  const cueAt = createRouteCues(route, length);
+  const tripAt = createTripProgress(route, length);
   return fix => {
     const now=Date.now(), time=fix.timestamp || now;
-    if (arrived || time<=lastTime || now-time>15000 || time>now+5000 || !(fix.accuracy>0 && fix.accuracy<=50)) return null;
-    const elapsed=lastTime ? (time-lastTime)/1000 : Infinity;
+    if (arrived || time<=lastTime || !usableFix(fix, now)) return null;
+    const elapsed=matchedAt ? (time-matchedAt)/1000 : Infinity;
     lastTime=time;
     let best=null;
     for(let i=1;i<points.length;i++) {
@@ -70,18 +139,36 @@ function createNavigation(route) {
       const x=(b.longitude-a.longitude)*scale,y=(b.latitude-a.latitude)*111195;
       const t=Math.max(0,Math.min(1,((fix.longitude-a.longitude)*scale*x+(fix.latitude-a.latitude)*111195*y)/(x*x+y*y||1)));
       const distance=lengths[i-1]+t*(lengths[i]-lengths[i-1]);
-      if (distance<progress-30 || distance>progress+Math.max(60,elapsed*45)) continue;
+      if (elapsed < 45 && (distance<progress-30 || distance>progress+Math.max(45,elapsed*45+fix.accuracy*2))) continue;
       const gap=meters(fix,{longitude:a.longitude+t*(b.longitude-a.longitude),latitude:a.latitude+t*(b.latitude-a.latitude)});
-      if (!best || gap<best.gap) best={gap,distance};
+      const direction = Math.atan2(x, y) * 180 / Math.PI;
+      const difference = Number.isFinite(fix.heading)
+        ? Math.abs((direction - fix.heading + 540) % 360 - 180) : 0;
+      const score = gap + difference / 12;
+      if (gap <= Math.min(45, Math.max(12, fix.accuracy * 1.5)) && (!best || score < best.score)) {
+        best = {score, distance};
+      }
     }
-    if (!best || best.gap>Math.min(50,Math.max(25,fix.accuracy*1.5))) {
-      misses++; return misses===2 ? {text:'已偏离路线，请重新规划',audio:'offroute'} : null;
+    if (!best) {
+      unmatchedAt ??= time;
+      if (time - unmatchedAt < 3000) return null;
+      const reroute = !!matchedAt && !requestedReroute && fix.accuracy <= 30;
+      const cue = {text:'已偏离规划路线', audio:offRoute ? undefined : 'offroute', offRoute:true, reroute};
+      offRoute = true;
+      if (reroute) requestedReroute = true;
+      return cue;
     }
-    misses=0; progress=Math.max(progress,best.distance);
-    if (fix.accuracy<=25 && lengths[lengths.length-1]-progress<22 && meters(fix,points[points.length-1])<25) {
-      arrived=true; return {text:'已到达路线终点，请核对目的地入口',audio:'arrived',arrived:true};
+    const speed = Number.isFinite(fix.speed) && fix.speed >= 0 ? fix.speed
+      : elapsed >= 0.5 && elapsed <= 6 ? Math.min(45, Math.max(0, best.distance - progress)) / elapsed : 0;
+    unmatchedAt=null; offRoute=false; requestedReroute=false; matchedAt=time;
+    progress=elapsed < 45 ? Math.max(progress,best.distance) : best.distance;
+    const end = points[points.length - 1];
+    if (fix.accuracy<=20 && length-best.distance<=12 && meters(fix,end)<=Math.min(15,Math.max(8,fix.accuracy*1.25))) {
+      arrived=true;
+      return {...tripAt(length), position:end, bearing:replay?.viewBearingAt(length), text:destinationNotice(route),audio:'arrived',arrived:true};
     }
-    return cueAt(progress);
+    return {...cueAt(progress, speed, Math.max(0, now - time) / 1000), ...tripAt(progress),
+      position:replay?.pointAt(progress), bearing:replay?.viewBearingAt(progress)};
   };
 }
-module.exports={createNavigation, createSimulation};
+module.exports={createNavigation, createSimulation, usableFix, meters, maxFixAge};

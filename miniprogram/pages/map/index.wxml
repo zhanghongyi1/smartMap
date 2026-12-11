@@ -1,17 +1,43 @@
-<view class="page {{hasRoute ? 'preview' : 'planner'}}">
-  <view wx:if="{{hasRoute}}" class="header" style="padding-top:{{topInset + barHeight}}px">
-    <view class="bar" style="height:{{barHeight}}px">
+<template name="placeResult">
+  <view class="search-result-row">
+    <button class="result" data-index="{{rowIndex}}" data-key="{{fromHistory ? item.key : ''}}" bindtap="selectSearchResult">
+      <image class="ui-icon result-pin" src="/assets/ui-pin.png" mode="aspectFit" />
+      <view class="result-name">{{item.name}}
+        <text wx:if="{{item.address || fromHistory || item.kind}}">{{item.address || (fromHistory ? '最近使用' : item.kind)}}</text>
+        <text wx:if="{{!fromHistory && item.kind === '道路参考点'}}">{{item.longitude}}, {{item.latitude}}</text>
+      </view>
+    </button>
+    <button wx:if="{{field === 'destination'}}" class="result-action" data-index="{{rowIndex}}" data-key="{{fromHistory ? item.key : ''}}"
+      data-plan="{{true}}" aria-label="到这去，{{item.name}}" bindtap="selectSearchResult">
+      <image class="ui-icon" src="/assets/ui-directions.png" mode="aspectFit" /><text>到这去</text>
+    </button>
+  </view>
+</template>
+<view class="page {{hasRoute ? 'preview' : 'planner'}} {{navigating ? 'driving' : ''}}">
+  <view wx:if="{{hasRoute}}" class="header" style="padding-top:{{controlsTop}}px">
+    <view class="bar" style="height:{{headerHeight}}px">
       <button class="pill back" bindtap="backToPlanning">返回</button>
-      <text>{{mode === 'live' ? '驾车导航' : mode === 'simulation' ? '模拟导航' : '路线预览'}}</text>
+      <text class="bar-title">{{mode === 'live' ? '驾车导航' : mode === 'simulation' ? '模拟导航' : '路线预览'}}</text>
       <button class="pill header-more" aria-label="路线选项" data-sheet="options" bindtap="openSheet"><image class="ui-icon " src="/assets/ui-more.png" mode="aspectFit" /></button>
     </view>
   </view>
+  <view wx:if="{{navigating && !sheet}}" class="navigation-guidance">
+    <text aria-live="polite">{{status}}</text>
+    <text wx:if="{{outsideFence}}" class="fence-warning">已驶出本地路网覆盖范围</text>
+    <view wx:if="{{lanes.length}}" class="lanes" aria-label="{{laneText}}">
+      <view wx:for="{{lanes}}" wx:key="number" class="lane {{item.selected ? 'recommended' : ''}}">
+        <text wx:for="{{item.directions}}" wx:for-item="direction" wx:key="*this">{{direction}}</text>
+      </view>
+    </view>
+  </view>
   <map id="routeMap" class="route-map" hidden="{{sheet}}" latitude="{{latitude}}" longitude="{{longitude}}"
-    scale="{{zoom || 16}}" polyline="{{polylines}}" markers="{{markers}}" enable-traffic="{{hasRoute && traffic}}"
-    enable-3D enable-rotate bindlongpress="pickOnMap" />
+    style="{{navigating ? 'top:' + (controlsTop + headerHeight) + 'px' : ''}}"
+    scale="{{zoom || 16}}" rotate="{{mapRotation || 0}}" skew="{{navigating && !overview ? 35 : 0}}"
+    polyline="{{mapLines}}" markers="{{markers}}" enable-traffic="{{hasRoute && traffic}}"
+    enable-3D enable-rotate bindlongpress="pickOnMap" bindregionchange="onMapRegionChange" />
 
   <block wx:if="{{!hasRoute && !sheet}}">
-    <button class="map-control gear" style="top:{{topInset + barHeight + 8}}px"
+    <button class="map-control gear" style="top:{{controlsTop}}px"
       aria-label="设置" data-sheet="settings" bindtap="openSheet"><image class="ui-icon " src="/assets/ui-settings.png" mode="aspectFit" /></button>
     <view class="bottom planner-bottom">
       <view class="map-tools">
@@ -33,7 +59,8 @@
         <view class="shortcuts">
           <button data-sheet="favorites" bindtap="openSheet" disabled="{{busy}}"><image class="ui-icon " src="/assets/ui-favorites.png" mode="aspectFit" /><text>常用路线</text></button>
           <button data-field="destination" data-history="true" bindtap="openSearch" disabled="{{busy}}"><image class="ui-icon " src="/assets/ui-recent.png" mode="aspectFit" /><text>最近目的地</text></button>
-          <text>长按地图选点</text>
+          <button wx:if="{{destination}}" data-field="destination" data-parking="{{true}}" bindtap="openSearch" disabled="{{busy}}">找停车场</button>
+          <text wx:else>长按地图选点</text>
         </view>
         <button class="primary plan" bindtap="plan" loading="{{busy}}" disabled="{{busy || !origin || !destination}}">规划避让路线</button>
       </view>
@@ -42,7 +69,7 @@
 
   <view wx:if="{{hasRoute && !sheet}}" class="bottom preview-bottom">
     <view class="card">
-      <view class="summary">
+      <view wx:if="{{!navigating}}" class="summary">
         <text>{{origin}} → {{destination}}</text>
         <button data-sheet="details" bindtap="openSheet">路线详情</button>
       </view>
@@ -56,24 +83,45 @@
           <text>{{item}}</text>
         </button>
       </view>
-      <view wx:if="{{navigating || starting || navigationFeedback}}" class="guidance" aria-live="polite">{{status}}</view>
+      <view wx:if="{{!navigating && (starting || navigationFeedback)}}" class="guidance" aria-live="polite">{{status}}</view>
       <view wx:elif="{{!navigating}}" class="verified">已通过避让复核</view>
-      <view wx:if="{{laneText}}" class="guidance">{{laneText}}</view>
+      <view wx:if="{{destinationGap && !navigating}}" class="guidance">驾车终点距目的地约 {{destinationGap}} 米</view>
+      <view wx:if="{{replanError}}" class="address-error" aria-live="polite">{{replanError}}</view>
+      <view wx:if="{{navigating}}" class="trip">
+        <view>
+          <text>{{trip ? trip.distance + (trip.minutes ? ' · ' + trip.minutes + ' 分' : '') : '等待行程进度'}}</text>
+          <text wx:if="{{trip.eta}}">预计 {{trip.eta}} 到达</text>
+          <text wx:if="{{currentRoad}}">{{currentRoad}}</text>
+        </view>
+        <view class="trip-speed">{{speedLabel}} <text>km/h</text></view>
+      </view>
+      <progress wx:if="{{navigating}}" percent="{{trip.percent || 0}}" stroke-width="4" activeColor="#1456ad" aria-label="路线进度" />
       <view class="actions">
         <block wx:if="{{!navigating && !starting}}">
           <button class="primary" bindtap="start"><image class="ui-icon " src="/assets/ui-navigate.png" mode="aspectFit" /><text>开始导航</text></button>
           <button class="simulate" bindtap="startSimulation"><image class="ui-icon " src="/assets/ui-play.png" mode="aspectFit" /><text>模拟开车</text></button>
         </block>
-        <button wx:else class="primary" bindtap="stopNavigation">停止导航</button>
+        <button wx:else class="primary" bindtap="stopNavigation">退出导航</button>
+        <button wx:if="{{(navigating || starting) && !following}}" class="resume" bindtap="resumeFollowing">
+          <image class="ui-icon" src="/assets/ui-locate.png" mode="aspectFit" /><text>继续导航</text>
+        </button>
         <button class="fit" aria-label="全程概览" bindtap="fitRoute"><image class="ui-icon " src="/assets/ui-overview.png" mode="aspectFit" /></button>
+      </view>
+      <view wx:if="{{navigating}}" class="actions navigation-actions">
+        <button wx:if="{{mode === 'simulation'}}" bindtap="toggleSimulation" disabled="{{replanning}}">
+          {{simulationRunning ? '暂停模拟' : arrived ? '再开一遍' : '继续模拟'}}
+        </button>
+        <button wx:if="{{canReturn}}" bindtap="returnToOrigin" disabled="{{replanning}}">{{returnWaiting ? '取消等待定位返航' : '一键返航'}}</button>
+        <button wx:if="{{offRoute && !outsideFence}}" bindtap="rerouteFromFix" disabled="{{replanning}}">重新规划</button>
+        <button data-sheet="details" bindtap="openSheet">路线详情</button>
       </view>
     </view>
   </view>
 
   <view wx:if="{{sheet}}" class="sheet">
-    <view class="sheet-header" style="padding-top:{{topInset + barHeight}}px">
-      <view class="bar" style="height:{{barHeight}}px">
-        <text>{{sheet === 'destination' ? '搜索目的地' : sheet === 'origin' ? '搜索起点' : sheet === 'favorites' ? '常用路线' : sheet === 'details' ? '路线详情' : sheet === 'options' ? '路线选项' : '设置'}}</text>
+    <view class="sheet-header" style="padding-top:{{controlsTop}}px">
+      <view class="bar" style="height:{{headerHeight}}px">
+        <text class="bar-title">{{sheet === 'destination' ? '搜索目的地' : sheet === 'origin' ? '搜索起点' : sheet === 'favorites' ? '常用路线' : sheet === 'details' ? '路线详情' : sheet === 'review' ? '点位复核' : sheet === 'options' ? '路线选项' : '设置'}}</text>
         <button class="pill sheet-close" bindtap="closeSheet">返回</button>
       </view>
     </view>
@@ -82,31 +130,35 @@
         <icon type="search" size="18" />
         <input value="{{query}}" focus="{{focusSearch}}" placeholder="{{sheet === 'destination' ? '搜索目的地' : '搜索起点'}}"
           confirm-type="search" bindinput="input" bindconfirm="searchEndpoint" />
-        <button disabled="{{!query}}" bindtap="searchEndpoint">搜索</button>
+        <button wx:if="{{query}}" class="search-clear" aria-label="清空搜索" bindtap="clearSearchInput">×</button>
+        <button disabled="{{!hasSearchQuery}}" bindtap="searchEndpoint">搜索</button>
       </view>
       <scroll-view class="sheet-body" scroll-y>
-        <view wx:if="{{query}}" class="group">
+        <view wx:if="{{hasSearchQuery}}" class="group">
           <view class="group-title">搜索结果</view>
-          <button wx:for="{{suggestions}}" wx:key="id" class="result" data-index="{{index}}" bindtap="selectSuggestion">
-            <image class="ui-icon result-pin" src="/assets/ui-pin.png" mode="aspectFit" /><view class="result-name">{{item.name}}<text>{{item.address || item.kind}}</text>
-              <text wx:if="{{item.kind === '道路参考点'}}">{{item.longitude}}, {{item.latitude}}</text></view>
-            <view class="result-action">
-              <image wx:if="{{sheet === 'destination'}}" class="ui-icon" src="/assets/ui-directions.png" mode="aspectFit" />
-              <text>{{sheet === 'destination' ? '到这去' : '设为起点'}}</text>
-            </view>
-          </button>
-          <view wx:if="{{searchHint}}" class="empty">{{searchHint}}</view>
+          <block wx:for="{{suggestions}}" wx:key="id">
+            <template is="placeResult" data="{{item, rowIndex:index, field:sheet}}" />
+          </block>
+          <view wx:if="{{searchHint}}" class="empty" aria-live="polite">{{searchHint}}</view>
+          <block wx:if="{{searchLoading || !suggestions.length}}">
+            <block wx:for="{{recentMatches}}" wx:key="key">
+              <template is="placeResult" data="{{item, field:sheet, fromHistory:true}}" />
+            </block>
+          </block>
+          <button wx:if="{{!searchLoading}}" class="list-action" bindtap="useTypedAddress">使用输入地址</button>
         </view>
         <view wx:elif="{{sheet === 'destination'}}" class="group">
           <view class="group-title">最近目的地</view>
           <view wx:if="{{storageStatus}}" class="empty">{{storageStatus}}</view>
-          <button wx:for="{{recent}}" wx:key="key" class="result" data-index="{{index}}" bindtap="selectRecent">
-            <image class="ui-icon result-pin" src="/assets/ui-pin.png" mode="aspectFit" /><view class="result-name">{{item.name}}<text wx:if="{{item.address}}">{{item.address}}</text><text wx:elif="{{index === 0}}">最近使用</text></view>
-            <view class="result-action"><image class="ui-icon " src="/assets/ui-directions.png" mode="aspectFit" /><text>到这去</text></view>
-          </button>
+          <block wx:for="{{recent}}" wx:key="key">
+            <template is="placeResult" data="{{item, field:sheet, fromHistory:true}}" />
+          </block>
           <view wx:if="{{!recent.length}}" class="empty">暂无最近目的地</view>
+          <button wx:else class="list-action clear-history" bindtap="clearRecent">清空最近目的地</button>
         </view>
+        <button wx:if="{{sheet === 'origin'}}" class="secondary" bindtap="locate">使用当前位置</button>
         <button class="secondary" data-field="{{sheet}}" bindtap="choosePlaceFromSearch">地图搜索门牌或入口</button>
+        <button class="secondary" bindtap="closeSheet">返回地图长按选点</button>
         <view wx:if="{{addressSearchError}}" class="address-error">{{addressSearchError}}</view>
       </scroll-view>
     </block>
@@ -118,14 +170,24 @@
       <view wx:elif="{{sheet === 'details'}}" class="group">
         <view class="group-title">{{origin}} → {{destination}}</view>
         <view class="empty">{{routeOptions[selectedRoute]}} · 已通过避让复核</view>
+        <view wx:if="{{originGap}}" class="empty">起点距可接入道路直线约 {{originGap}} 米</view>
+        <view wx:if="{{destinationGap}}" class="empty">驾车终点距目的地直线约 {{destinationGap}} 米</view>
         <view wx:for="{{routeTurns}}" wx:key="distance" class="list-action">{{item.distance}} 米 · {{item.direction}} {{item.roadName}}</view>
+      </view>
+      <view wx:elif="{{sheet === 'review'}}" class="group">
+        <view wx:for="{{review}}" wx:key="id" class="list-action">{{item.name}} · {{item.reason}}</view>
       </view>
       <view wx:else class="group">
         <block wx:if="{{sheet === 'options'}}">
-          <button class="list-action" bindtap="saveFavorite">☆ 加入常用路线</button>
+          <button class="list-action" bindtap="saveFavorite" disabled="{{replanning}}">☆ 加入常用路线</button>
           <button class="list-action" bindtap="toggleTraffic">{{traffic ? '关闭路况' : '显示路况'}}</button>
+          <picker class="list-action" range="{{['1 倍','5 倍','15 倍']}}" value="{{simulationRate === 1 ? 0 : simulationRate === 5 ? 1 : 2}}" bindchange="setSimulationRate">模拟速度 · {{simulationRate}} 倍</picker>
+          <button wx:if="{{reviewCount}}" class="list-action" bindtap="showReview">点位复核 · {{reviewCount}} 个</button>
+          <button class="list-action" bindtap="exportRoute">导出路线 JSON</button>
+          <view wx:if="{{replanError}}" class="address-error">{{replanError}}</view>
         </block>
         <button class="list-action" bindtap="toggleVoice">{{voice ? '关闭语音播报' : '开启语音并试听'}}</button>
+        <picker class="list-action" range="{{['较慢','正常','较快']}}" value="{{voiceRate === 0.8 ? 0 : voiceRate === 1 ? 1 : 2}}" bindchange="setVoiceRate">语音速度 · {{voiceRate === 0.8 ? '较慢' : voiceRate === 1 ? '正常' : '较快'}}</picker>
         <block wx:if="{{sheet === 'settings'}}">
           <button class="list-action" bindtap="settings">定位权限</button>
           <button class="list-action" bindtap="privacy">隐私保护指引</button>

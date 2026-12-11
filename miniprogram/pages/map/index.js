@@ -1,9 +1,12 @@
 const { call, locationPermission } = require('../../utils/permissions');
-const { createNavigation, createSimulation } = require('../../utils/navigation');
+const { createNavigation, createSimulation, usableFix, meters, maxFixAge } = require('../../utils/navigation');
 const { createRouteReplay } = require('../../engine/route-planner');
 const cameras = require('../../utils/cameras');
 const { planRoute } = require('../../utils/local-planner');
-const { parseCoordinates, searchPlaces, resolvePlace } = require('../../utils/place-search');
+const { parseCoordinates, resolvePlace, uniquePlaces, coordinateKey, searchHistory, createSuggestionSearch } = require('../../utils/place-search');
+const { createPlaceService } = require('../../utils/place-service');
+const { roadFence, monitorFence } = require('../../utils/road-fence');
+const fenceLines = roadFence.edges.map(points => ({points, color:'#d6761b', width:3, dottedLine:true}));
 function previewMarkers(route, bounds) {
   const {south, north, west, east} = bounds;
   const replay = createRouteReplay(route.coordinates);
@@ -13,64 +16,136 @@ function previewMarkers(route, bounds) {
     id:100 + index, latitude, longitude, iconPath:'/assets/map-camera.png', width:19, height:19,
     anchor:{x:0.5, y:0.5}, zIndex:1,
   }));
-  const signals = (route.trafficSignals || []).map(distance => ({distance, icon:'signal'}));
-  const turns = route.turns.map(({distance, direction}) => ({
-    distance,
+  const signals = (route.trafficSignals || []).map(distance => ({distance, icon:'signal', title:'信号灯', priority:1}));
+  const turns = route.turns.filter(turn => turn.direction !== '直行').map(({distance, direction, roadName}) => ({
+    distance, title:[direction, roadName].filter(Boolean).join(' · '), priority:3,
     icon:direction.includes('左') ? 'left' : direction.includes('右') ? 'right' : 'straight',
   }));
-  const junctions = (route.junctions || []).filter(item => item.connection || item.fork)
-    .map(({distance}) => ({distance, icon:'junction'}));
-  const guidance = [...signals, ...turns, ...junctions].map(({distance, icon}, index) => ({
+  const junctions = (route.junctions || []).filter(item => item.connection || item.fork || item.lanes?.length)
+    .map(({distance, connection, fork, name}) => ({
+      distance, icon:'junction', title:[name, connection?.direction || fork || '路口'].filter(Boolean).join(' · '),
+      priority:connection || fork ? 4 : 2,
+    }));
+  const landmarks = [];
+  for (const item of [...signals, ...turns, ...junctions].sort((a, b) => a.distance - b.distance)) {
+    const previous = landmarks[landmarks.length - 1];
+    if (!previous || item.distance - previous.distance > 20) {
+      landmarks.push(item);
+      continue;
+    }
+    const [preferred, other] = item.priority > previous.priority ? [item, previous] : [previous, item];
+    landmarks[landmarks.length - 1] = {...preferred,
+      title:other.title.includes('信号灯') && !preferred.title.includes('信号灯')
+        ? preferred.title + ' · 信号灯' : preferred.title,
+    };
+  }
+  const guidance = landmarks.map(({distance, icon, title}, index) => ({
     id:1000 + index, ...replay.pointAt(distance), iconPath:`/assets/map-${icon}.png`,
+    distance, callout:{content:title, display:'BYCLICK', padding:6},
     width:25, height:25, anchor:{x:0.5, y:0.5}, zIndex:2,
   }));
   return [...cameraMarkers, ...guidance];
 }
 
 Page({
-  data: { origin:'联想全球总部', destination:'', suggestions:[], searchHint:'', latitude:40.047479, longitude:116.272825, polylines:[], markers:[], busy:false, hasRoute:false, navigating:false, mode:'', starting:false, voice:true, status:'', routeOptions:[], recent:[], favorites:[], query:'', sheet:'', topInset:20, barHeight:44, traffic:true },
+  data: { origin:'联想全球总部', destination:'', suggestions:[], searchHint:'', latitude:40.047479, longitude:116.272825, polylines:[], markers:[], busy:false, hasRoute:false, navigating:false, following:false, mode:'', starting:false, voice:true, voiceRate:1, simulationRate:5, status:'', routeOptions:[], recent:[], favorites:[], query:'', sheet:'', controlsTop:72, headerHeight:48, traffic:true },
   onLoad() {
     this.visible=true;
-    const menu = wx.getMenuButtonBoundingClientRect?.();
-    const topInset = wx.getWindowInfo?.().statusBarHeight || 20;
+    this.placeService = createPlaceService();
+    this.searchSuggestions = createSuggestionSearch({remote:this.placeService?.suggest});
+    this.checkFence = monitorFence(roadFence);
+    this.updateControlInsets();
     this.setData({
-      topInset, barHeight:menu ? menu.height + 2 * Math.max(0, menu.top - topInset) : 44,
       voice:wx.getStorageSync?.('smartmap.voice') !== false,
-      recent:wx.getStorageSync?.('smartmap.recent') || [],
+      voiceRate:wx.getStorageSync?.('smartmap.voiceRate') || 1,
+      traffic:wx.getStorageSync?.('smartmap.traffic') !== false,
+      recent:uniquePlaces(wx.getStorageSync?.('smartmap.recent'), true)
+        .map(place => ({...place, key:coordinateKey(place)})).slice(0, 50),
       favorites:wx.getStorageSync?.('smartmap.favorites') || [],
+      mapLines:fenceLines,
     });
     this.audio=wx.createInnerAudioContext();
     this.audio.obeyMuteSwitch=true;
     this.audio.onError(()=>this.setData({status:'音频播放失败，请查看文字引导并检查音量。'}));
     this.locationListener=fix=>{
-      if (this.data.mode !== 'live' || !this.navigate) return;
-      const cue = this.navigate(fix);
+      if (this.data.mode !== 'live' || !this.navigate || this.replanToken || !usableFix(fix)) return;
+      if (fix.timestamp && fix.timestamp <= this.latestFix?.timestamp) return;
+      const previousFix = this.latestFix;
+      const timestamp = fix.timestamp ?? Date.now();
+      const canInferHeading = previousFix && timestamp - previousFix.timestamp <= 6000
+        && fix.accuracy <= 20 && previousFix.accuracy <= 20
+        && meters(fix, previousFix) >= Math.max(12, fix.accuracy + previousFix.accuracy);
+      const heading = Number.isFinite(fix.heading) && fix.heading >= 0 && fix.heading < 360 ? fix.heading
+        : canInferHeading ? (360 + Math.atan2(
+          (fix.longitude - previousFix.longitude) * Math.cos(fix.latitude * Math.PI / 180),
+          fix.latitude - previousFix.latitude,
+        ) * 180 / Math.PI) % 360 : undefined;
+      this.latestFix = {...fix, heading, timestamp};
+      const {outside, exited} = this.checkFence(fix);
+      if (this.data.outsideFence !== outside) this.setData({outsideFence:outside});
+      if (exited) this.speak('outside');
+      this.watchForFix();
+      if (this.data.returnWaiting) {
+        this.returnToOrigin();
+        return;
+      }
+      const plannedOrigin = this.checkLiveOrigin;
+      this.checkLiveOrigin = null;
+      if (!outside && plannedOrigin && fix.accuracy <= 30 && meters(fix, plannedOrigin) >= 35) {
+        this.replan(this.latestFix, this.tripDestination);
+        return;
+      }
+      const cue = this.navigate(this.latestFix);
       if (!cue) return;
-      this.updateNavigation(fix, cue);
+      this.updateNavigation(this.latestFix, outside && cue.offRoute ? {...cue, audio:undefined} : cue);
+      if (cue.reroute && this.tripDestination && !outside) this.replan(this.latestFix, this.tripDestination);
     };
   },
+  updateControlInsets() {
+    const reportedStatusHeight = wx.getWindowInfo?.()?.statusBarHeight;
+    const statusHeight = Number.isFinite(reportedStatusHeight) ? Math.max(0, reportedStatusHeight) : 20;
+    const capsule = wx.getMenuButtonBoundingClientRect?.();
+    const capsuleBottom = capsule?.bottom || (capsule?.top + capsule?.height);
+    const controlsTop = Math.ceil(Math.max(statusHeight + 44, Number.isFinite(capsuleBottom) ? capsuleBottom : 0)) + 8;
+    if (controlsTop !== this.data.controlsTop) this.setData({controlsTop});
+  },
   openSearch(event) {
-    const field = event.currentTarget.dataset.field;
+    const {field, history, parking} = event.currentTarget.dataset;
+    if (field !== 'origin' && field !== 'destination') return;
+    const query = history ? '' : parking ? `${this.data.destination} 停车场` : this.data[field];
+    this.searchSession = {};
     this.clearSuggestions();
-    this.setData({sheet:field, query:'', addressSearchError:'', focusSearch:!event.currentTarget.dataset.history});
+    this.setData({sheet:field, query, addressSearchError:'', focusSearch:!history});
+    this.showSuggestions(query);
   },
   closeSheet() {
-    const restorePreview = this.data.hasRoute && !this.data.navigating;
+    this.searchSession = null;
     this.clearSuggestions();
     this.setData({sheet:'', focusSearch:false}, () => {
-      if (restorePreview) this.fitRoute();
+      if (this.data.hasRoute && !this.data.navigating && !this.starting) this.fitRoute();
     });
   },
   input(event) {
     const query = event.detail.value;
-    this.setData({query});
+    this.setData({query, addressSearchError:''});
     this.showSuggestions(query);
   },
   searchEndpoint() {
+    const {query} = this.data;
+    if (!query.trim()) return;
+    this.setData({focusSearch:false});
+    if (parseCoordinates(query)) return this.useTypedAddress();
+    if (!this.data.searchLoading && !this.data.suggestions.length) return this.showSuggestions(query, true);
+  },
+  clearSearchInput() {
+    this.setData({query:'', focusSearch:true, addressSearchError:''});
+    this.showSuggestions('');
+  },
+  useTypedAddress() {
     const {sheet, query} = this.data;
-    const point = parseCoordinates(query);
-    if (!point) return this.showSuggestions(query);
-    this.setEndpoint(sheet, query, point);
+    const value = query.trim();
+    if (!value || !['origin', 'destination'].includes(sheet)) return;
+    this.setEndpoint(sheet, value, parseCoordinates(value));
     this.closeSheet();
   },
   swapEndpoints() {
@@ -89,19 +164,36 @@ Page({
     }});
   },
   selectRecent(event) {
-    const place = this.data.recent[event.currentTarget.dataset.index];
-    if (place) this.applyPlace(place);
+    if (this.data.sheet !== 'destination' || this.data.busy || this.data.navigating || this.starting) return;
+    const {key, plan} = event.currentTarget.dataset;
+    const place = this.data.recent.find(item => item.key === key);
+    if (place) this.applyPlace(place, 'destination', plan === true);
   },
-  applyPlace(place, field = this.data.sheet) {
+  selectSearchResult(event) {
+    if (event.currentTarget.dataset.key) this.selectRecent(event);
+    else this.selectSuggestion(event);
+  },
+  applyPlace(place, field = this.data.sheet, planNow = false) {
     this.setEndpoint(field, place.name, place);
     this.closeSheet();
-    if (field === 'destination' && this.data.origin) this.plan();
+    if (planNow && field === 'destination' && this.data.origin) this.plan();
+  },
+  async clearRecent() {
+    if (!this.data.recent.length) return;
+    try {
+      const {confirm} = await call('showModal', {title:'清空最近目的地', content:'将删除本机的最近目的地记录。'});
+      if (!confirm) return;
+      wx.setStorageSync('smartmap.recent', []);
+      this.setData({recent:[], recentMatches:[], storageStatus:''});
+    } catch (_) {
+      this.setData({storageStatus:'无法清空最近目的地。'});
+    }
   },
   rememberDestination(point) {
     const place = {name:this.data.destination, longitude:point.longitude, latitude:point.latitude,
       address:point.address || '', kind:point.kind || ''};
-    const key = `${place.longitude},${place.latitude}`;
-    const recent = [{...place, key}, ...this.data.recent.filter(item => item.key !== key)].slice(0, 50);
+    const key = coordinateKey(place);
+    const recent = uniquePlaces([{...place, key}, ...this.data.recent], true).slice(0, 50);
     try {
       wx.setStorageSync('smartmap.recent', recent);
     } catch (error) {
@@ -141,45 +233,90 @@ Page({
     this.resetRoute({status:'', zoom:16});
   },
   toggleTraffic() {
-    this.setData({traffic:!this.data.traffic});
+    const traffic = !this.data.traffic;
+    this.setData({traffic});
+    wx.setStorageSync?.('smartmap.traffic', traffic);
+  },
+  setCameraOffset(driving) {
+    const map = wx.createMapContext?.('routeMap', this);
+    map?.setCenterOffset?.({offset:[0.5, driving ? 0.72 : 0.5]});
+    return map;
   },
   fitRoute() {
-    if (!this.route) return;
-    wx.createMapContext('routeMap',this).includePoints({points:this.route.coordinates,padding:[42,30,42,30]});
+    const route = this.route;
+    if (!route) return;
+    const fit = () => {
+      if (this.route !== route || this.data.following || this.data.sheet || this.unloaded) return;
+      this.setCameraOffset(false).includePoints({points:route.coordinates,padding:[42,30,42,30]});
+    };
+    if (this.data.navigating || this.starting) {
+      this.setData({following:false, overview:true, zoom:16, mapRotation:0, markers:this.navigationMarkers(true)}, fit);
+    } else {
+      fit();
+    }
   },
-  async showSuggestions(value) {
-    if (!value.trim()) {
+  onMapRegionChange(event) {
+    const cause = event.detail?.causedBy ?? event.causedBy;
+    if (this.data.following && (cause === 'gesture' || cause === 'drag')) {
+      this.setData({following:false});
+    }
+  },
+  resumeFollowing() {
+    if ((!this.data.navigating && !this.starting) || this.data.following) return;
+    this.vehicleBearing = this.targetVehicleBearing;
+    const mapRotation = this.vehicleBearing == null ? 0 : (360 - this.vehicleBearing) % 360;
+    this.followCenter = this.navigationPosition;
+    this.setData({
+      following:true, overview:false, zoom:17, mapRotation,
+      ...this.navigationPosition, markers:this.navigationMarkers(false),
+    }, () => {
+      if (this.data.following && !this.data.sheet) {
+        const map = this.setCameraOffset(true);
+        // The bound coordinates can already equal the fix even if the native map has been dragged.
+        if (this.navigationPosition) map?.moveToLocation(this.navigationPosition);
+      }
+    });
+  },
+  async showSuggestions(value, retry = false) {
+    const query = value.trim();
+    const field = this.data.sheet;
+    if (!query) {
       this.clearSuggestions();
       return;
     }
     const token = this.searchToken = {};
-    const coordinates = parseCoordinates(value);
+    const isCurrent = () => this.searchToken === token && this.data.sheet === field && !this.unloaded;
+    const coordinates = parseCoordinates(query);
+    const recentMatches = field === 'destination' ? searchHistory(this.data.recent, query).slice(0, 4) : [];
     if (coordinates) {
-      this.setData({suggestions:[], searchHint:'坐标已识别，可直接规划。'});
+      this.setData({hasSearchQuery:true, suggestions:[], recentMatches:[], searchLoading:false, searchHint:'已识别 GCJ-02 坐标'});
       return;
     }
-    this.setData({suggestions:[], searchHint:'正在搜索…'});
+    this.setData({hasSearchQuery:true, suggestions:[], recentMatches, searchLoading:true, searchHint:'正在搜索…'});
     try {
-      const suggestions = await searchPlaces(value);
-      if (this.searchToken !== token) return;
+      const result = await this.searchSuggestions(query, isCurrent, retry);
+      if (!result || !isCurrent()) return;
+      const {places:suggestions, remoteFailed} = result;
       this.setData({
-        suggestions,
-        searchHint:suggestions.length ? '' : '本地未找到匹配结果，可用地图搜索门牌或入口。',
+        suggestions, searchLoading:false,
+        searchHint:suggestions.length ? (remoteFailed ? '腾讯地点联想暂不可用，已显示本地结果。' : '')
+          : remoteFailed ? '地点联想暂不可用，可打开地图搜索。' : '未找到匹配地点，可补充区县、道路门牌，或搜索附近的入口、停车场。',
       });
     } catch (error) {
-      if (this.searchToken === token) this.setData({searchHint:error.message});
+      if (isCurrent()) this.setData({searchLoading:false, searchHint:error.message});
     }
   },
   clearSuggestions() {
     this.searchToken = null;
-    this.setData({suggestions:[], searchHint:''});
+    this.setData({hasSearchQuery:false, suggestions:[], recentMatches:[], searchLoading:false, searchHint:''});
   },
   selectSuggestion(event) {
     if (this.data.busy || this.data.navigating || this.starting) return;
     const {sheet, suggestions} = this.data;
     if (sheet !== 'origin' && sheet !== 'destination') return;
-    const result = suggestions[Number(event.currentTarget.dataset.index)];
-    if (result) this.applyPlace(result);
+    const {index, plan} = event.currentTarget.dataset;
+    const result = suggestions[Number(index)];
+    if (result) this.applyPlace(result, sheet, plan === true);
   },
   setEndpoint(field, value, point = null) {
     this.selectedEndpoints ??= {};
@@ -192,25 +329,39 @@ Page({
     this.route = null;
     this.routeAlternatives = null;
     this.routeMarkers = [];
-    this.setData({hasRoute:false, routeOptions:[], laneText:'', polylines:[], markers:[], ...data});
+    this.setData({hasRoute:false, routeOptions:[], laneText:'', mapLines:fenceLines, markers:[], ...data});
   },
   error(e) { this.setData({navigationFeedback:true, status:e.message || e.errMsg || '操作失败，请检查权限或网络后重试。'}); },
   async locate() {
     if(this.data.busy || this.data.navigating || this.starting) return;
-    try { await locationPermission(); if(!this.visible) return; const p=await call('getLocation',{type:'gcj02'}); if(!this.visible) return; this.setEndpoint('origin', '当前位置', p); this.clearSuggestions(); this.setData({latitude:p.latitude,longitude:p.longitude, markers:[{id:3, latitude:p.latitude, longitude:p.longitude, iconPath:'/assets/route-position.png', width:18, height:18, anchor:{x:0.5,y:0.5}}]}); }
+    const {sheet} = this.data;
+    const session = this.searchSession;
+    const isCurrent = () => this.visible && this.data.sheet === sheet && this.searchSession === session;
+    try {
+      await locationPermission();
+      if (!isCurrent()) return;
+      const p = await call('getLocation',{type:'gcj02'});
+      if (!isCurrent()) return;
+      this.setEndpoint('origin', '当前位置', p);
+      this.locatedOrigin = p;
+      if (this.data.sheet === 'origin') this.closeSheet();
+      this.setData({latitude:p.latitude,longitude:p.longitude, markers:[{id:3, latitude:p.latitude, longitude:p.longitude, iconPath:'/assets/route-position.png', width:18, height:18, anchor:{x:0.5,y:0.5}}]});
+    }
     catch(e) { this.error(e); }
   },
   async choosePlaceFromSearch(event) {
     if (this.data.busy || this.data.navigating || this.starting || this.choosingAddress) return;
     const field = event.currentTarget.dataset.field;
     if (!['origin', 'destination'].includes(field)) return;
+    const session = this.searchSession;
+    const isCurrent = () => !this.unloaded && this.searchSession === session && this.data.sheet === field;
     this.choosingAddress = true;
     this.setData({addressSearchError:''});
     try {
       await locationPermission();
-      if (!this.visible || this.data.sheet !== field) return;
+      if (!this.visible || !isCurrent()) return;
       const place = await call('chooseLocation');
-      if (!this.visible || this.data.sheet !== field) return;
+      if (!isCurrent()) return;
       const {latitude, longitude, address} = place;
       this.applyPlace({
         name:place.name || address || `${longitude},${latitude}`,
@@ -218,7 +369,7 @@ Page({
       }, field);
     } catch (error) {
       const message = error.message || error.errMsg || '地图地点搜索失败，请重试。';
-      if (!/cancel/i.test(message) && this.data.sheet === field) {
+      if (!/cancel/i.test(message) && isCurrent()) {
         this.setData({addressSearchError:message});
       }
     } finally {
@@ -229,7 +380,7 @@ Page({
     if(this.data.busy || this.starting || !this.data.origin || !this.data.destination) return;
     this.setData({busy:true, status:'正在解析起终点…'});
     try {
-      const resolveEndpoint = field => this.selectedEndpoints?.[field] || resolvePlace(this.data[field]);
+      const resolveEndpoint = field => this.selectedEndpoints?.[field] || resolvePlace(this.data[field], this.placeService?.resolve);
       const endpoints = await Promise.all([resolveEndpoint('origin'), resolveEndpoint('destination')]);
       const [origin, destination] = endpoints.map(point => `${point.longitude},${point.latitude}`);
       if (!this.visible) return;
@@ -241,13 +392,20 @@ Page({
       });
       if(!this.visible) return;
       if(!Array.isArray(route.coordinates) || route.coordinates.length<2) throw Error('路线数据不完整');
-      this.lastEndpoints = [origin, destination];
+      this.departure = {...endpoints[0], name:this.data.origin};
+      this.returnTrip = false;
+      this.tripDestination = {...endpoints[1], name:this.data.destination};
+      this.plannedLiveOrigin = endpoints[0] === this.locatedOrigin ? endpoints[0] : null;
       this.rememberDestination(endpoints[1]);
-      this.routeAlternatives = route.alternatives;
-      this.setData({routeOptions:route.alternatives.map(option =>
-        `约 ${Math.max(1, Math.round(option.durationSeconds / 60))} 分钟 · ${(option.distanceMeters / 1000).toFixed(1)} 公里`)});
-      this.showRoute(0);
+      this.applyRoute(route, origin, destination);
     } catch(e) {this.error(e);} finally {this.setData({busy:false});}
+  },
+  applyRoute(route, origin, destination) {
+    this.lastEndpoints = [origin, destination];
+    this.routeAlternatives = route.alternatives;
+    this.setData({routeOptions:route.alternatives.map(option =>
+      `约 ${Math.max(1, Math.round(option.durationSeconds / 60))} 分钟 · ${(option.distanceMeters / 1000).toFixed(1)} 公里`)});
+    this.showRoute(0);
   },
   selectRoute(event) {
     if (!this.data.hasRoute || this.data.busy || this.data.navigating || this.data.starting) return;
@@ -256,7 +414,13 @@ Page({
   showRoute(index) {
     const route = this.routeAlternatives[index];
     if (!route) return;
-    this.setData({selectedRoute:index, navigationFeedback:false, laneText:''});
+    this.setData({
+      selectedRoute:index, navigationFeedback:false, laneText:'',
+      canReturn:!!this.departure && !this.returnTrip,
+      reviewCount:route.reviewPoints?.length || 0,
+      originGap:route.originGapMeters >= 80 ? Math.round(route.originGapMeters) : 0,
+      destinationGap:route.destinationGapMeters >= 80 ? Math.round(route.destinationGapMeters) : 0,
+    });
     this.route=route;
     const points=route.coordinates;
     const bounds = points.reduce((box, point) => ({
@@ -273,9 +437,11 @@ Page({
       {id:1, ...points[0], ...markerSize, iconPath:'/assets/route-start.png', label:{content:'起点'}},
       {id:2, ...points[points.length-1], ...markerSize, iconPath:'/assets/route-end.png', label:{content:'终点'}},
     ];
+    this.markerWindow = null;
     this.setData({
       hasRoute:true,
-      polylines: [
+      mapLines: [
+        ...fenceLines,
         ...this.routeAlternatives.filter(item => item !== route).map(item =>
           ({points:item.coordinates, color:'#9cadd3', width:4, borderColor:'#ffffff', borderWidth:1})),
         {points, color:'#36cb97', width:8, borderColor:'#ffffff', borderWidth:2, arrowLine:true},
@@ -286,39 +452,77 @@ Page({
       markers: this.routeMarkers,
       status: `路线约 ${(route.distanceMeters/1000).toFixed(1)} 公里，已完成本地点位复核。`,
     });
-    wx.nextTick(() => this.fitRoute());
+    wx.nextTick(() => {
+      if (this.route === route && !this.data.navigating && !this.starting) this.fitRoute();
+    });
   },
   startSimulation() {
     if (this.starting || this.data.busy || this.data.navigating || !this.route || !this.visible) return;
-    const sample = createSimulation(this.route);
-    const startedAt = Date.now();
-    this.setData({mode:'simulation', navigating:true, navigationFeedback:false, zoom:17});
+    this.simulation = createSimulation(this.route);
+    this.simulationElapsed = 0;
+    this.setData({
+      mode:'simulation', navigating:true, following:true, overview:false,
+      navigationFeedback:false, zoom:17, arrived:false, trip:null,
+    }, () => { if (this.data.following) this.setCameraOffset(true); });
+    this.playSimulation();
+  },
+  toggleSimulation() {
+    if (this.data.mode !== 'simulation' || this.replanToken) return;
+    if (this.data.simulationRunning) {
+      this.pauseSimulation();
+      return;
+    }
+    if (this.data.arrived) {
+      this.simulation = createSimulation(this.route);
+      this.simulationElapsed = 0;
+      this.resetNavigationPose();
+    }
+    this.playSimulation();
+  },
+  playSimulation() {
+    if (!this.simulation || !this.visible) return;
+    let previous = Date.now();
+    if (!this.simulationElapsed) this.speak('start');
+    this.setData({simulationRunning:true, arrived:false});
+    clearInterval(this.simulationTimer);
     const tick = () => {
-      if (this.data.mode !== 'simulation') return;
-      const frame = sample(Date.now() - startedAt);
+      if (!this.data.simulationRunning) return;
+      const now = Date.now();
+      this.simulationElapsed += Math.max(0, now - previous) * this.data.simulationRate;
+      previous = now;
+      const frame = this.simulation(this.simulationElapsed, 1);
       this.updateNavigation(frame.position, frame);
     };
-    this.speak('start');
-    this.simulationTimer = setInterval(tick, 250);
+    this.simulationTimer = setInterval(tick, 100);
     tick();
+  },
+  pauseSimulation() {
+    clearInterval(this.simulationTimer);
+    this.simulationTimer = null;
+    this.audio?.stop();
+    this.setData({simulationRunning:false, speedLabel:'0'});
+  },
+  setSimulationRate(event) {
+    const rate = [1, 5, 15][Number(event.detail.value)];
+    if (rate) this.setData({simulationRate:rate});
   },
   async start() {
     if (this.starting || this.data.busy || this.data.navigating || !this.route || !this.visible) return;
     this.starting = true;
-    this.setData({starting:true, navigationFeedback:false, status:'正在开启前台定位…'});
+    this.setData({starting:true, following:true, navigationFeedback:false, status:'正在开启前台定位…'});
     const token = this.startToken = {};
     try {
       await locationPermission();
       if (this.startToken !== token) return;
       this.navigate = createNavigation(this.route);
-      wx.onLocationChange(this.locationListener);
-      this.locationRequested = true;
-      await call('startLocationUpdate', {type:'gcj02'});
-      if (this.startToken !== token) {
-        wx.stopLocationUpdate({});
-        return;
-      }
-      this.setData({mode:'live', navigating:true, zoom:17, status:'真实导航 · 等待可靠定位…'});
+      if (!await this.activateLocation(() => this.startToken === token)) return;
+      this.setData({
+        mode:'live', navigating:true, status:'真实导航 · 等待可靠定位…', arrived:false,
+        trip:null, speedLabel:'—', offRoute:false,
+        ...(this.data.following ? {zoom:17} : {}),
+      }, () => { if (this.data.following) this.setCameraOffset(true); });
+      this.checkLiveOrigin = this.plannedLiveOrigin;
+      this.watchForFix();
       this.speak('start');
     } catch (error) {
       if (this.startToken === token) {
@@ -330,41 +534,283 @@ Page({
       if (!this.unloaded) this.setData({starting:false});
     }
   },
+  async activateLocation(isCurrent) {
+    while (this.pendingLocationStart) {
+      await this.pendingLocationStart.catch(() => {});
+    }
+    if (!isCurrent()) return false;
+    wx.onLocationChange(this.locationListener);
+    this.locationRequested = true;
+    this.pendingLocationStart = call('startLocationUpdate', {type:'gcj02'});
+    try {
+      await this.pendingLocationStart;
+      if (isCurrent()) return true;
+      wx.stopLocationUpdate({});
+      return false;
+    } catch (error) {
+      if (isCurrent()) this.stopLocation();
+      throw error;
+    } finally {
+      this.pendingLocationStart = null;
+    }
+  },
+  watchForFix() {
+    clearTimeout(this.fixTimer);
+    this.fixTimer = setTimeout(() => {
+      if (this.data.mode === 'live' && !this.data.arrived && !this.replanToken) {
+        this.setData({status:'真实导航 · 等待可靠定位…', trip:null, speedLabel:'—'});
+      }
+    }, maxFixAge);
+  },
+  rerouteFromFix() {
+    if (this.data.mode !== 'live' || this.data.arrived || this.data.outsideFence || !this.tripDestination) return;
+    if (usableFix(this.latestFix)) this.replan(this.latestFix, this.tripDestination);
+    else this.setData({status:'真实导航 · 等待可靠定位后重新规划。'});
+  },
+  async returnToOrigin() {
+    if (!this.departure || this.returnTrip || this.replanToken || !this.data.navigating) return;
+    if (this.data.mode === 'live' && !usableFix(this.latestFix)) {
+      if (this.data.returnWaiting) {
+        this.returnFixToken = null;
+        this.setData({returnWaiting:false});
+        return;
+      }
+      this.setData({returnWaiting:true});
+      if (!this.data.arrived) return;
+      const token = this.returnFixToken = {};
+      try {
+        const fix = await call('getLocation', {type:'gcj02'});
+        if (this.returnFixToken !== token) return;
+        if (!usableFix(fix)) throw Error('定位信号较弱，请稍后重试返航。');
+        await this.replan({...fix, timestamp:Date.now()}, this.departure, true);
+      } catch (error) {
+        if (this.returnFixToken === token) this.setData({replanError:error.message || error.errMsg || '获取返航起点失败。'});
+      } finally {
+        if (this.returnFixToken === token) {
+          this.returnFixToken = null;
+          this.setData({returnWaiting:false});
+        }
+      }
+      return;
+    }
+    const from = this.data.mode === 'live' ? this.latestFix : this.tripDestination;
+    if (from) this.replan(from, this.departure, true);
+  },
+  async replan(from, to, returning = false) {
+    if (!to || this.replanToken || !this.data.navigating) return;
+    const token = this.replanToken = {};
+    const live = this.data.mode === 'live';
+    const wasRunning = this.data.simulationRunning;
+    if (!live) this.pauseSimulation();
+    const origin = `${from.longitude},${from.latitude}`;
+    const destination = `${to.longitude},${to.latitude}`;
+    const originName = live ? '当前位置' : this.data.destination;
+    this.setData({replanning:true, returnWaiting:false, replanError:'',
+      status:returning ? '正在规划返航路线…' : '正在从当前位置重新规划避让路线…'});
+    try {
+      if (live && !returning) this.speak('reroute');
+      const route = await planRoute({origin, destination, originHeading:live ? from.heading : undefined});
+      if (this.replanToken !== token) return;
+      if (live && !this.locationRequested && !await this.activateLocation(() => this.replanToken === token)) return;
+      this.returnTrip ||= returning;
+      this.tripDestination = to;
+      this.plannedLiveOrigin = live ? from : null;
+      this.selectedEndpoints = {origin:from, destination:to};
+      this.resetNavigationPose();
+      this.setData({origin:originName, destination:to.name, trip:null, offRoute:false, arrived:false});
+      this.applyRoute(route, origin, destination);
+      if (live) {
+        this.navigate = createNavigation(this.route);
+        const cue = this.navigate(from);
+        if (cue) this.updateNavigation(from, cue);
+        if (!this.data.arrived) this.watchForFix();
+        if (this.data.overview) this.fitRoute();
+      } else {
+        this.simulation = createSimulation(this.route);
+        this.simulationElapsed = 0;
+        this.playSimulation();
+        if (this.data.overview) this.fitRoute();
+      }
+    } catch (error) {
+      if (this.replanToken !== token) return;
+      this.setData({replanError:error.message || error.errMsg || '重新规划失败，请重试。',
+        status:returning ? '返航路线规划失败' : '重新规划失败，可从当前位置重试'});
+      if (wasRunning) this.playSimulation();
+    } finally {
+      if (this.replanToken === token) {
+        this.replanToken = null;
+        this.setData({replanning:false});
+      }
+    }
+  },
+  showReview() {
+    const review = (this.route?.reviewPoints || []).map((point, index) => ({
+      id:index, name:point.name || '点位',
+      reason:point.reviewReason || point.reasons?.join('、') || '供复核',
+    }));
+    this.setData({sheet:'review', review});
+  },
+  async exportRoute() {
+    if (!this.route || typeof wx.shareFileMessage !== 'function') {
+      this.setData({replanError:'当前微信版本不支持分享路线文件。'});
+      return;
+    }
+    try {
+      const filePath = `${wx.env.USER_DATA_PATH}/SmartMap-路线.json`;
+      await new Promise((success, fail) => wx.getFileSystemManager().writeFile({
+        filePath, data:JSON.stringify(this.route, null, 2), encoding:'utf8', success, fail,
+      }));
+      await call('shareFileMessage', {filePath, fileName:'SmartMap-路线.json'});
+    } catch (error) {
+      if (!/cancel/i.test(error.errMsg || '')) this.setData({replanError:error.message || error.errMsg || '导出失败。'});
+    }
+  },
+  visibleNavigationLandmarks(overview) {
+    const fullRoute = this.routeMarkers || [];
+    if (!overview && Number.isFinite(this.navigationProgress)) {
+      const start = Math.floor(this.navigationProgress / 40) * 40;
+      if (this.markerWindow?.start !== start) {
+        this.markerWindow = {start, markers:fullRoute.filter(marker =>
+          marker.distance === undefined || (marker.distance >= start && marker.distance <= start + 650))};
+      }
+      return this.markerWindow.markers;
+    }
+    return fullRoute;
+  },
+  vehicleMarker() {
+    if (!this.navigationPosition) return null;
+    const arrow = Number.isFinite(this.vehicleBearing);
+    return {
+      // The native marker rotates with the map. Supply its heading relative to north.
+      id:3, ...this.navigationPosition, rotate:this.vehicleBearing ?? 0,
+      iconPath:arrow ? '/assets/route-vehicle.png' : '/assets/route-position.png',
+      width:arrow ? 36 : 20, height:arrow ? 36 : 20, anchor:{x:0.5, y:0.5}, zIndex:4,
+    };
+  },
+  navigationMarkers(overview = this.data.overview) {
+    const landmarks = this.visibleNavigationLandmarks(overview);
+    const vehicle = this.vehicleMarker();
+    this.renderedLandmarks = landmarks;
+    this.renderedVehicle = vehicle;
+    return vehicle ? [...landmarks, vehicle] : landmarks;
+  },
+  navigationMarkerPatch() {
+    const landmarks = this.visibleNavigationLandmarks(this.data.overview);
+    const previous = this.renderedVehicle;
+    const vehicle = this.vehicleMarker();
+    if (landmarks !== this.renderedLandmarks || !previous || !vehicle) {
+      return {markers:this.navigationMarkers()};
+    }
+    if (vehicle.latitude === previous.latitude && vehicle.longitude === previous.longitude
+        && vehicle.rotate === previous.rotate && vehicle.iconPath === previous.iconPath) return {};
+    this.renderedVehicle = vehicle;
+    return {[`markers[${landmarks.length}]`]:vehicle};
+  },
+  resetNavigationPose() {
+    this.navigationPosition = null;
+    this.navigationProgress = null;
+    this.vehicleBearing = null;
+    this.targetVehicleBearing = null;
+    this.followCenter = null;
+    this.renderedLandmarks = null;
+    this.renderedVehicle = null;
+  },
+  followNavigationPosition(position, cue) {
+    const {latitude, longitude} = cue.position || position;
+    const target = {latitude, longitude};
+    const displacement = this.navigationPosition ? meters(target, this.navigationPosition) : Infinity;
+    const simulation = this.data.mode === 'simulation';
+    const lowSpeed = !Number.isFinite(position.speed) || position.speed < 2;
+    const minimumMovement = simulation ? 0.5 : lowSpeed ? Math.max(1.5, Math.min(5, (position.accuracy || 0) / 4)) : 1.5;
+    const moved = displacement >= minimumMovement || cue.arrived;
+    if (moved) this.navigationPosition = target;
+    if (Number.isFinite(cue.bearing) && (moved || this.targetVehicleBearing == null)) {
+      this.targetVehicleBearing = (360 + cue.bearing) % 360;
+    }
+    if (this.targetVehicleBearing != null) {
+      const targetBearing = this.targetVehicleBearing;
+      const previous = this.vehicleBearing ?? targetBearing;
+      const turn = (targetBearing - previous + 540) % 360 - 180;
+      if (!this.data.following || cue.arrived) {
+        this.vehicleBearing = targetBearing;
+      } else if (Math.abs(turn) >= 4) {
+        this.vehicleBearing = (previous + turn * 0.65 + 360) % 360;
+      } else {
+        this.vehicleBearing = previous;
+      }
+    }
+    if (!this.data.following) return {};
+    const patch = {};
+    if (this.followCenter !== this.navigationPosition) {
+      this.followCenter = this.navigationPosition;
+      Object.assign(patch, this.followCenter);
+    }
+    if (this.vehicleBearing != null) {
+      const mapRotation = (360 - this.vehicleBearing) % 360;
+      if (mapRotation !== this.data.mapRotation) patch.mapRotation = mapRotation;
+    }
+    return patch;
+  },
   updateNavigation(position, cue) {
     const mode = this.data.mode === 'simulation' ? '模拟导航' : '真实导航';
-    const {latitude, longitude} = position;
-    const marker = {
-      id:3, latitude, longitude, iconPath:'/assets/route-position.png',
-      width:20, height:20, anchor:{x:0.5, y:0.5}, zIndex:4,
-    };
+    this.navigationProgress = cue.progress;
+    const camera = this.followNavigationPosition(position, cue);
+    const speed = this.data.mode === 'simulation' ? (cue.arrived ? 0 : 50)
+      : Number.isFinite(position.speed) && position.speed >= 0 ? Math.round(position.speed * 3.6) : '—';
+    let trip = null;
+    if (Number.isFinite(cue.progress)) {
+      const eta = new Date(Date.now() + cue.remainingSeconds * 1000);
+      trip = {
+        percent:Math.min(100, Math.round(100 * cue.progress / Math.max(1, cue.length))),
+        distance:cue.remaining < 1000 ? `${Math.ceil(cue.remaining)} 米` : `${(cue.remaining / 1000).toFixed(1)} 公里`,
+        minutes:Math.ceil(cue.remainingSeconds / 60),
+        eta:cue.remainingSeconds > 0 ? `${eta.getHours()}:${String(eta.getMinutes()).padStart(2, '0')}` : '',
+      };
+    }
     this.setData({
-      latitude, longitude,
-      markers:[...this.routeMarkers, marker],
+      ...camera, ...this.navigationMarkerPatch(),
       status:`${mode} · ${cue.text}`,
-      laneText:cue.laneText || '',
+      laneText:cue.laneText || '', lanes:(cue.lanes || []).map((lane, index) => ({
+        ...lane, number:index + 1,
+      })),
+      trip, speedLabel:String(speed), currentRoad:cue.currentRoad || '', offRoute:!!cue.offRoute,
     });
     if (cue.arrived) {
-      this.stop();
-      this.setData({navigationFeedback:true});
+      if (this.data.mode === 'simulation') this.pauseSimulation();
+      else this.stopLocation();
+      this.setData({arrived:true, navigationFeedback:true});
     }
     if (cue.audio) this.speak(cue.audio);
   },
   stopNavigation() {
     this.stop();
-    this.setData({status:'导航已停止', navigationFeedback:true});
+    this.setData({status:'导航已停止', navigationFeedback:true}, () => this.fitRoute());
   },
-  stop() {
-    this.startToken = null;
-    clearInterval(this.simulationTimer);
-    this.simulationTimer = null;
+  stopLocation() {
+    clearTimeout(this.fixTimer);
     if (this.locationRequested) {
       wx.offLocationChange(this.locationListener);
       wx.stopLocationUpdate({});
       this.locationRequested = false;
     }
+  },
+  stop() {
+    this.startToken = null;
+    this.suspendedLive = false;
+    this.replanToken = null;
+    this.returnFixToken = null;
+    clearInterval(this.simulationTimer);
+    this.simulationTimer = null;
+    this.stopLocation();
     this.navigate = null;
+    this.simulation = null;
+    this.latestFix = null;
+    this.resetNavigationPose();
     if (this.audio) this.audio.stop();
-    this.setData({mode:'', navigating:false, laneText:'', markers:this.routeMarkers || []});
+    this.setData({mode:'', navigating:false, following:false, overview:false, mapRotation:0, laneText:'',
+      markers:this.routeMarkers || [], arrived:false, offRoute:false, replanning:false, replanError:'', trip:null,
+      simulationRunning:false, outsideFence:false,
+      returnWaiting:false, lanes:[]});
   },
   toggleVoice() {
     const voice = !this.data.voice;
@@ -378,12 +824,55 @@ Page({
       wx.showToast({title:'本次已生效，无法保存语音设置', icon:'none'});
     }
   },
-  speak(name) {if(this.data.voice && this.audio){this.audio.stop();this.audio.src=`/audio/${name}.m4a`;this.audio.play();}},
+  setVoiceRate(event) {
+    const voiceRate = [0.8, 1, 1.2][Number(event.detail.value)];
+    if (!voiceRate) return;
+    this.setData({voiceRate});
+    wx.setStorageSync?.('smartmap.voiceRate', voiceRate);
+    this.speak('start');
+  },
+  speak(name) {if(this.data.voice && this.audio){this.audio.stop();this.audio.playbackRate=this.data.voiceRate;this.audio.src=`/audio/${name}.m4a`;this.audio.play();}},
   settings() {wx.openSetting({});},
   privacy() {wx.openPrivacyContract({fail:e=>this.error(e)});},
-  onShow() {this.visible=true;},
+  async onShow() {
+    this.visible = true;
+    this.updateControlInsets();
+    if (!this.suspendedLive) return;
+    this.suspendedLive = false;
+    const token = this.startToken = {};
+    try {
+      if (await this.activateLocation(() => this.startToken === token)) this.watchForFix();
+    } catch (error) {
+      if (this.startToken !== token) return;
+      this.stop();
+      this.error(error);
+    }
+  },
+  onResize() {this.updateControlInsets();},
   onHide() {
     this.visible = false;
+    if (this.data.mode === 'simulation' && !this.replanToken) {
+      this.pauseSimulation();
+      return;
+    }
+    if (this.data.mode === 'live' && !this.starting) {
+      if (this.data.arrived) {
+        this.returnFixToken = null;
+        this.replanToken = null;
+        this.stopLocation();
+        this.setData({returnWaiting:false, replanning:false});
+        this.audio?.stop();
+        return;
+      }
+      this.startToken = null;
+      this.replanToken = null;
+      this.suspendedLive = true;
+      this.stopLocation();
+      this.audio?.stop();
+      this.latestFix = null;
+      this.setData({status:'真实导航 · 等待可靠定位…', trip:null, speedLabel:'—', replanning:false, returnWaiting:false});
+      return;
+    }
     if (this.data.navigating || this.starting) {
       this.stop();
       this.setData({status:'导航已停止，回到前台后可重新开始。', navigationFeedback:true});

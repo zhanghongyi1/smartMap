@@ -65,16 +65,20 @@ async function planRoute(input, onProgress=()=>{}) {
   try {
     // Yield before CPU work so the loading state renders.
     await new Promise(resolve=>setTimeout(resolve,30));
-    const result=await routeFromTileFiles(cameras,origin,destination,{fetchTile,onProgress,alternativeCount:2});
+    const result=await routeFromTileFiles(cameras,origin,destination,{
+      fetchTile,onProgress,alternativeCount:2,originHeading:input.originHeading,
+    });
     if(!result.route || result.blockers?.length) throw Error(`未找到通过点位复核的路线：${result.reason || '请调整道路入口'}`);
     const alternatives = (result.alternatives ?? [result]).map(candidate => {
       const {coordinates, roadNames, roadClasses} = candidate.route;
       const replay = createRouteReplay(coordinates, roadNames, roadClasses);
       if (!replay) throw Error('路线数据不完整');
       return {
-        coordinates, turns:replay.turns, distanceMeters:replay.length,
+        coordinates, roadNames, roadClasses, turns:replay.turns, distanceMeters:replay.length,
         durationSeconds:candidate.durationSeconds, junctions:candidate.junctions,
-        trafficSignals:candidate.trafficSignals,
+        trafficSignals:candidate.trafficSignals, segmentSeconds:candidate.segmentSeconds,
+        originGapMeters:candidate.originGapMeters, destinationGapMeters:candidate.destinationGapMeters,
+        reviewPoints:candidate.points,
       };
     });
     return {...alternatives[0], alternatives};
