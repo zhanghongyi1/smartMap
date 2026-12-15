@@ -89,13 +89,12 @@ loaders = [
 )
 from build_engine import build_engine
 build_engine(root)
-(utils/'road-manifest.js').write_text('module.exports='+json.dumps(manifest,ensure_ascii=False,separators=(',',':'))+';\n')
+from build_planning_metadata import build_metadata
+build_metadata(root)
 (utils/'road-index.js').write_text('module.exports='+json.dumps(index,separators=(',',':'))+';\n')
-cameras=json.loads((root/'cardududu-cameras.json').read_text())['cameras']
-(utils/'cameras.js').write_text('module.exports='+json.dumps([{k:c[k] for k in ['id','name','longitude','latitude','tags','sourceCategory'] if k in c} for c in cameras],ensure_ascii=False,separators=(',',':'))+';\n')
-app=json.loads((out/'app.json').read_text());app['subPackages']=[{'root':f'road-data/p{n}','name':f'roads{n}','pages':['index']} for n in range(len(groups))] + [package for package in app.get('subPackages', []) if not package['root'].startswith('road-data/')];(out/'app.json').write_text(json.dumps(app,ensure_ascii=False,indent=2)+'\n')
+app=json.loads((out/'app.json').read_text());app['subpackages']=[{'root':f'road-data/p{n}','name':f'roads{n}','pages':['index']} for n in range(len(groups))] + [package for package in app.get('subpackages', []) if not package['root'].startswith('road-data/')];(out/'app.json').write_text(json.dumps(app,ensure_ascii=False,indent=2)+'\n')
 total=sum(p.stat().st_size for p in out.rglob('*') if p.is_file());print(json.dumps({'packages':len(groups),'totalBytes':total,'rawTileBytes':raw_size,'tiles':len(index)},indent=2))
 if total>=20_000_000:raise RuntimeError('Total source package exceeds the 20 MB device-debug limit')
 
-main_bytes=sum(p.stat().st_size for p in out.rglob("*") if p.is_file() and not any((out / package['root']) in p.parents for package in app['subPackages']))
-if main_bytes>=2*1024*1024:raise RuntimeError("Main package exceeds 2 MiB")
+main_bytes=sum(p.stat().st_size for p in out.rglob("*") if p.is_file() and not any((out / package['root']) in p.parents for package in app['subpackages']))
+if main_bytes>=1_500_000:raise RuntimeError("Main package must stay below 1.5 MB")

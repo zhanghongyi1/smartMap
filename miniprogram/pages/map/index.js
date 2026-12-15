@@ -59,6 +59,7 @@ Page({
     this.audio.destroy();
   },
   closeSheet() {
+    this.favoriteToken = null;
     this.searchSession = null;
     this.clearSuggestions();
     this.setData({sheet:'', focusSearch:false}, () => {

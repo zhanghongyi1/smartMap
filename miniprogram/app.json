@@ -1,4 +1,5 @@
 {
+  "lazyCodeLoading": "requiredComponents",
   "workers": "workers",
   "pages": [
     "pages/map/index"
@@ -19,7 +20,7 @@
     "onLocationChange"
   ],
   "style": "v2",
-  "subPackages": [
+  "subpackages": [
     {
       "root": "road-data/p0",
       "name": "roads0",
@@ -82,6 +83,11 @@
       "pages": [
         "index"
       ]
+    },
+    {
+      "root": "point-data",
+      "name": "routePoints",
+      "pages": ["index"]
     },
     {
       "root": "search-data",

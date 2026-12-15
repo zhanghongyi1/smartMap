@@ -1,5 +1,5 @@
 const { createRouteReplay } = require('../../engine/route-planner');
-const cameras = require('../../utils/cameras');
+const {loadedCameras} = require('../../utils/cameras');
 const { roadFence } = require('../../utils/road-fence');
 
 const fenceLines = roadFence.edges.map(points => ({points, color:'#d6761b', width:3, dottedLine:true}));
@@ -7,7 +7,7 @@ const fenceLines = roadFence.edges.map(points => ({points, color:'#d6761b', widt
 function previewMarkers(route, bounds) {
   const {south, north, west, east} = bounds;
   const replay = createRouteReplay(route.coordinates);
-  const cameraMarkers = cameras.filter(point =>
+  const cameraMarkers = loadedCameras().filter(point =>
     point.latitude >= south && point.latitude <= north && point.longitude >= west && point.longitude <= east
   ).slice(0, 180).map(({latitude, longitude}, index) => ({
     id:100 + index, latitude, longitude, iconPath:'/assets/map-camera.png', width:19, height:19,

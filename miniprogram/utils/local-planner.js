@@ -4,7 +4,7 @@ const {verifyCameras, verifiedRoutes} = require('./route-validation');
 const {readNetwork} = require('./road-updates');
 const manifest = require('./road-manifest');
 const index = require('./road-index');
-const cameras = require('./cameras');
+const {loadCameras} = require('./cameras');
 const roadLoaders = require('./road-loaders');
 const packages = new Map();
 let planning = false;
@@ -60,7 +60,7 @@ async function readTile(path,packed) {
   }
 }
 // One isolated graph per request. The page only performs package and file I/O.
-async function compute(origin,destination,options,elements) {
+async function compute(cameras,origin,destination,options,elements) {
   const local = () => elements
     ? routeOnLocalRoads(elements,cameras,origin,destination,{...options,snapLimitMeters:240})
     : routeFromTileFiles(cameras,origin,destination,{...options,fetchTile});
@@ -108,18 +108,19 @@ async function planRoute(input, onProgress=()=>{}) {
   try {
     // Yield before CPU work so the loading state renders.
     await new Promise(resolve=>setTimeout(resolve,30));
+    const cameras = await loadCameras();
     const review = verifyCameras(cameras);
     const options = {onProgress, alternativeCount:2, originHeading:input.originHeading};
     const elements = readNetwork(origin, destination);
     let updated;
     if (elements) {
       try {
-        updated = await compute(origin,destination,options,elements);
+        updated = await compute(cameras,origin,destination,options,elements);
         const alternatives = verifiedRoutes(updated, review);
         if (alternatives.length) return {...alternatives[0], alternatives, source:'updated'};
       } catch (_) { /* A bad local update must not disable bundled planning. */ }
     }
-    const result = await compute(origin,destination,options);
+    const result = await compute(cameras,origin,destination,options);
     const alternatives = verifiedRoutes(result, review);
     if (alternatives.length) return {...alternatives[0], alternatives, source:'bundled'};
     const failure = result.reason === 'OUTSIDE_LOCAL_COVERAGE' && updated ? updated : result;

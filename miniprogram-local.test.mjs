@@ -5,6 +5,13 @@ import {readFileSync,readdirSync,statSync} from 'node:fs';
 import {gunzipSync,inflateRawSync} from 'node:zlib';
 import {runInNewContext} from 'node:vm';
 const require=createRequire(import.meta.url);
+// Provide WeChat's asynchronous subpackage import in Node.
+const cameraLoaderURL = new URL('./miniprogram/utils/cameras.js',import.meta.url);
+const cameraRequire = createRequire(cameraLoaderURL);
+cameraRequire.async = async path => cameraRequire(path);
+const cameraLoader = {exports:{}};
+runInNewContext(readFileSync(cameraLoaderURL,'utf8'), {module:cameraLoader,require:cameraRequire});
+require.cache[require.resolve('./miniprogram/utils/cameras')] = {exports:cameraLoader.exports};
 const root=new URL('./miniprogram/',import.meta.url);
 function unzipFiles(zip) {
   const files = new Map();
@@ -93,11 +100,16 @@ test('in-app planner retries failed subpackage then solves real branch route loc
 test('all data tiles bundled and each package stays below 2 MiB, total below the 20 MB device-debug limit',()=>{
  const app=JSON.parse(readFileSync(new URL('app.json',root)));
  const index=require('./miniprogram/utils/road-index');
- assert.equal(loaderModule.exports.length, app.subPackages.filter(pkg => pkg.root.startsWith('road-data/')).length);
+ assert.equal(loaderModule.exports.length, app.subpackages.filter(pkg => pkg.root.startsWith('road-data/')).length);
  const sum=dir=>readdirSync(dir,{withFileTypes:true}).reduce((n,e)=>n+(e.isDirectory()?sum(new URL(e.name+'/',dir)):statSync(new URL(e.name,dir)).size),0);
  let packagesSize=0;
- for(const pkg of app.subPackages){const size=sum(new URL(pkg.root+'/',root));assert(size<2*1024*1024);packagesSize+=size;}
- const total=sum(root);assert(total-packagesSize<2*1024*1024);assert(total<20_000_000);
+ for(const pkg of app.subpackages){const size=sum(new URL(pkg.root+'/',root));assert(size<2*1024*1024);packagesSize+=size;}
+ const total=sum(root);
+ assert(total-packagesSize<1_500_000, 'main package: '+(total-packagesSize));
+ assert(total<20_000_000);
+ assert.equal(app.lazyCodeLoading,'requiredComponents');
+ const media=sum(new URL('assets/',root))+sum(new URL('audio/',root));
+ assert(media<200_000, 'image and audio bytes: '+media);
  assert.equal(Object.keys(index).length,835);
  const {decodeRoadTile} = require('./miniprogram/utils/road-tile-codec');
  for (const [key, n] of Object.entries(index)) {
@@ -151,4 +163,30 @@ test('worker returns the same verified alternatives while the page stays respons
  assert.deepEqual(result,reference);
  assert.equal(extracted.size,0);
  assert.equal(written.size,0);
+});
+
+
+test('compact routing metadata preserves every point, coordinate and signal direction', () => {
+ const points = require('./cardududu-cameras.json').cameras;
+ assert.deepEqual(require('./miniprogram/point-data/cameras'),points.map(
+   ({id,name,longitude,latitude,tags,sourceCategory})=>({id,name,longitude,latitude,tags,sourceCategory})));
+ assert.deepEqual(require('./miniprogram/utils/road-manifest'),require('./local-road-tiles/manifest.json'));
+});
+
+test('point subpackage retries a failure and shares one successful load', async () => {
+ const module = {exports:{}};
+ let calls = 0;
+ const loader = {async:async path => {
+   calls++;
+   if (calls === 1) throw Error('network unavailable');
+   return cameraRequire(path);
+ }};
+ runInNewContext(readFileSync(cameraLoaderURL,'utf8'),{module,require:loader});
+ const {loadCameras,loadedCameras} = module.exports;
+ await assert.rejects(loadCameras(),/点位分包加载失败/);
+ assert.equal(loadedCameras().length,0);
+ const [first,second] = await Promise.all([loadCameras(),loadCameras()]);
+ assert.equal(first,second);
+ assert.equal(loadedCameras(),first);
+ assert.equal(calls,2);
 });

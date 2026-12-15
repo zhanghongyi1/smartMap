@@ -1,6 +1,6 @@
 const {parseCoordinates, coordinateKey} = require('../../utils/place-search');
 const {verifyCameras, verifiedRoutes} = require('../../utils/route-validation');
-const cameras = require('../../utils/cameras');
+const {loadCameras} = require('../../utils/cameras');
 const {call} = require('../../utils/permissions');
 
 const storageKey = 'smartmap.favorites';
@@ -29,7 +29,7 @@ function removeFile(item) {
   try { wx.getFileSystemManager().unlinkSync(path(item.file)); } catch (_) {}
 }
 
-function restore(item) {
+function restore(item, cameras) {
   if (!validFile(item.file)) throw Error('常用路线文件无效。');
   const saved = JSON.parse(wx.getFileSystemManager().readFileSync(path(item.file), 'utf8'));
   if (saved.key !== item.key || !saved.verified || !saved.route) throw Error('路线记录无效。');
@@ -87,12 +87,17 @@ module.exports = {
       this.setData({favorites, favoriteError:''});
     } catch (_) { this.setData({favoriteError:'常用路线删除失败，请重试。'}); }
   },
-  selectFavorite(event) {
+  async selectFavorite(event) {
     const item = this.data.favorites[event.currentTarget.dataset.index];
     if (!item || this.data.busy || this.data.navigating) return;
     let saved;
     if (item.file) {
-      try { saved = restore(item); }
+      const token = this.favoriteToken = {};
+      try {
+        const cameras = await loadCameras();
+        if (this.favoriteToken !== token || this.unloaded || this.data.favorites[event.currentTarget.dataset.index] !== item) return;
+        saved = restore(item, cameras);
+      }
       catch (error) {
         this.setData({favoriteError:error.message || '读取失败，请重新规划该路线。'});
         return;

@@ -49,6 +49,12 @@ module.exports = {
     };
     if (driving && map?.setCenterOffset) {
       this.getMapLayout((viewport, header, footer) => {
+        if (previewRoute && viewport?.height > 0 && footer?.top > header?.bottom) {
+          // Keep the vehicle at 72% of the visible road between the floating controls.
+          const gap = footer.top - header.bottom;
+          const y = header.bottom + Math.max(gap / 2, Math.min(gap * 0.72, gap - 30));
+          return setAnchor(Math.round((y - viewport.top) / viewport.height * 100));
+        }
         const available = viewport?.height > 0 && Number.isFinite(footer?.top)
           ? (footer.top - viewport.top - 30) / viewport.height * 100 : 72;
         setAnchor(Math.round(Math.max(50, Math.min(72, available))));
@@ -65,7 +71,7 @@ module.exports = {
       return;
     }
     query.select('.map-viewport').boundingClientRect();
-    query.select('.navigation-guidance').boundingClientRect();
+    query.select(this.data.navigating ? '.navigation-guidance' : '.header').boundingClientRect();
     query.select('.preview-bottom').boundingClientRect();
     query.exec(([viewport, header, footer]) => callback(viewport, header, footer));
   },

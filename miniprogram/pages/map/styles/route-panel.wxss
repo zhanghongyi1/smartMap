@@ -1,4 +1,4 @@
-.preview-bottom { padding-top: 0; margin-top: -2rpx; }
+.preview-bottom { padding-top: 0; margin-top: auto; }
 .preview-bottom .card { padding-top: 38rpx; padding-bottom: 28rpx; }
 .summary { display: flex; align-items: center; gap: 13rpx; margin-bottom: 38rpx; }
 .summary > text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 650; font-size: 27rpx; }

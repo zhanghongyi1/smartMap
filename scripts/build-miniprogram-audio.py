@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory() as tmp:
         source=Path(tmp)/f'{name}.aiff'
         audio=Path(tmp)/f'{name}.m4a'
         subprocess.run(['say','-v','Tingting','-o',str(source),text],check=True)
-        subprocess.run(['ffmpeg','-loglevel','error','-y','-i',str(source),'-c:a','aac','-b:a','40k',str(audio)],check=True)
+        subprocess.run(['ffmpeg','-loglevel','error','-y','-i',str(source),'-map_metadata','-1','-ac','1','-ar','12000','-c:a','aac','-b:a','13k',str(audio)],check=True)
         duration=subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',str(audio)],text=True).strip()
         if not duration or duration=='N/A' or float(duration)<0.3:
             raise RuntimeError(f'{name}: empty speech output; run outside the sandbox to access the system speech service')

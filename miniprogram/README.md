@@ -4,7 +4,7 @@
 
 ## 使用
 
-微信开发者工具直接导入仓库根目录，调试基础库固定 3.18.0。首次选择区域时通过小程序的分包异步引用按需加载路网；随后把所需瓦片写入小程序文件目录，解压并解码后在本机求解，临时文件读完即删除。9 个路网分包各小于 2 MiB，源码约 18 MB，主包小于 2 MiB；发布时仍需以微信上传校验结果为准。地图底图、在线地点搜索和首次分包加载需要网络，不能承诺完全离线。
+微信开发者工具直接导入仓库根目录，调试基础库固定 3.18.0。首次规划或打开已保存路线时加载点位分包，失败则停止并提示重试。首次选择区域时通过小程序的分包异步引用按需加载路网；随后把所需瓦片写入小程序文件目录，解压并解码后在本机求解，临时文件读完即删除。9 个路网分包各小于 2 MiB，主包小于 1.5 MB，图片和语音合计小于 200 KB，启用组件按需注入；发布时仍需以微信上传校验结果为准。地图底图、在线地点搜索和首次点位和路网分包加载需要网络，不能承诺完全离线。
 
 首页使用全屏地图和底部规划卡片，点击起点或终点可直接搜索。独立搜索页显示本机最近目的地，路线预览支持切换备选路线、查看转向详情和收藏常用路线。路线预览中可开关微信地图的路况图层。
 
@@ -49,7 +49,7 @@
 
 两项同时配置时优先走代理。启用后，地点关键词和待解析的文字地址会发送给腾讯位置服务。
 
-路网及引擎已经生成并随仓库交付，用户使用不需要执行构建命令。开发者更新原始路网或引擎后执行 `python3 scripts/build-miniprogram-data.py`，同步生成 CommonJS 引擎及压缩数据分包，再执行 `node scripts/build-miniprogram-search.mjs` 更新道路搜索索引。地点索引单独生成，详见仓库 ROUTING.md；不得直接手改 engine 生成文件。音频重建可执行 `python3 scripts/build-miniprogram-audio.py`（macOS say + ffmpeg）。
+路网及引擎已经生成并随仓库交付，用户使用不需要执行构建命令。开发者更新原始路网或引擎后执行 `python3 scripts/build-miniprogram-data.py`，同步生成 CommonJS 引擎及压缩数据分包，再执行 `node scripts/build-miniprogram-search.mjs` 更新道路搜索索引。地点索引单独生成，详见仓库 ROUTING.md；不得直接手改 engine 生成文件。仅重建点位和信号灯索引时可执行 `python3 scripts/build_planning_metadata.py`。语音采用 12 kHz 单声道 AAC，音频重建可执行 `python3 scripts/build-miniprogram-audio.py`（macOS say + ffmpeg）。
 
 `node --test miniprogram-local.test.mjs miniprogram.test.mjs route-planner.test.mjs local-road-router.test.mjs beijing-coverage.test.mjs`
 

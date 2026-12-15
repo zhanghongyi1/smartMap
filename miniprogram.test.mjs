@@ -2,8 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFileSync} from 'node:fs';
-import {runInThisContext} from 'node:vm';
+import {runInThisContext,runInNewContext} from 'node:vm';
 const require=createRequire(import.meta.url);
+// Provide WeChat's asynchronous subpackage import in Node.
+const cameraLoaderURL = new URL('./miniprogram/utils/cameras.js',import.meta.url);
+const cameraRequire = createRequire(cameraLoaderURL);
+cameraRequire.async = async path => cameraRequire(path);
+const cameraLoader = {exports:{}};
+runInNewContext(readFileSync(cameraLoaderURL,'utf8'), {module:cameraLoader,require:cameraRequire});
+require.cache[require.resolve('./miniprogram/utils/cameras')] = {exports:cameraLoader.exports};
 const {createNavigation}=require('./miniprogram/utils/navigation.js');
 const {locationPermission}=require('./miniprogram/utils/permissions.js');
 test('denied location does not request location or silently open settings',async()=>{
@@ -712,6 +719,38 @@ test('route preview faces the selected departure and can switch between driver v
   assert.equal(page.data.hasRoute, false);
 });
 
+test('full-screen preview positions the vehicle and overview between the header and route card', () => {
+  const viewport = require('./miniprogram/pages/map/map-viewport');
+  const route = {coordinates:[{latitude:40, longitude:116}, {latitude:40.01, longitude:116}]};
+  const page = {...viewport, route, data:{driverView:true, navigating:false},
+    setData(patch, done) {Object.assign(this.data, patch); done?.();}};
+  const rects = {
+    '.map-viewport':{top:0, height:800, bottom:800},
+    '.header':{bottom:120},
+    '.preview-bottom':{top:520},
+  };
+  let offset, padding;
+  global.wx = {
+    createSelectorQuery() {
+      const results = [];
+      return {
+        select(selector) {return {boundingClientRect() {results.push(rects[selector]);}};},
+        exec(callback) {callback(results);},
+      };
+    },
+    createMapContext() {
+      return {
+        setCenterOffset(options) {offset = options.offset;},
+        includePoints(options) {padding = options.padding;},
+      };
+    },
+  };
+  page.setCameraOffset(true, false, undefined, route);
+  assert.deepEqual(offset, [0.5, 0.51]);
+  page.fitRoute();
+  assert.deepEqual(padding, [132,30,292,30]);
+});
+
 test('full-screen navigation keeps the anchor clear of the footer and fits overview between the cards', () => {
   const pagePath = require.resolve('./miniprogram/pages/map/index.js');
   delete require.cache[pagePath];
@@ -978,7 +1017,7 @@ test('favorites reopen the selected alternative, replace by coordinate pair, and
   page.backToPlanning();
   page.initializeFavorites();
   const event = {currentTarget:{dataset:{index:0}}};
-  page.selectFavorite(event);
+  await page.selectFavorite(event);
   assert.equal(replans,0);
   assert.equal(page.routeAlternatives.length,1);
   assert.deepEqual(page.route.coordinates,alternatives[1].coordinates);
@@ -1000,7 +1039,7 @@ test('favorites reopen the selected alternative, replace by coordinate pair, and
   assert.equal(files.size,0);
   index = [{origin:'旧起点',destination:'旧终点',coordinates:['110,36','110.002,36']}];
   page.initializeFavorites();
-  page.selectFavorite(event);
+  await page.selectFavorite(event);
   assert.equal(replans,1);
   assert.equal(page.data.destination,'旧终点');
 });
