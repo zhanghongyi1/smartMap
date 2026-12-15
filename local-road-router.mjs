@@ -133,9 +133,14 @@ function segmentKey(edge) {
 
 export function routeOnLocalRoads(elements, cameras, origin, destination, options = {}) {
   const graph = prepareRoadGraph(elements, cameras, options.convert ?? toGcj02);
+  // Penalties change costs but never connectivity. Once the narrow snaps fail,
+  // all alternatives on this graph need the same wider endpoint set.
+  let widened = false;
   const solve = searchOptions => {
+    if (widened) return searchRoads(elements, cameras, origin, destination, searchOptions, true, graph);
     const result = searchRoads(elements, cameras, origin, destination, searchOptions, false, graph);
     if (result.reason !== 'NO_CLEAR_CONNECTED_ROUTE' || (options.snapLimitMeters ?? 85) <= 30) return result;
+    widened = true;
     return searchRoads(elements, cameras, origin, destination, searchOptions, true, graph);
   };
   const first = solve({ ...options, collectSegments: true });
@@ -312,7 +317,7 @@ function prepareRoadGraph(elements, cameras, convert) {
     bounds.south = Math.min(bounds.south, node.latitude);
     bounds.north = Math.max(bounds.north, node.latitude);
   }
-  return { points, edges, roadNodes, review, rules, physicalEdges, bounds };
+  return { points, edges, roadNodes, review, rules, physicalEdges, bounds, snaps:new Map() };
 }
 
 function searchRoads(elements, cameras, origin, destination, {
@@ -320,9 +325,9 @@ function searchRoads(elements, cameras, origin, destination, {
   penalties = new Map(), collectSegments = false, motorwayFactor = 1,
 }, widenEndpoints = false, graph = prepareRoadGraph(elements, cameras, convert)) {
   const { points, roadNodes, review, rules, physicalEdges, bounds } = graph;
-  // Only endpoint connectors mutate adjacency lists; base road edges and their
-  // blocker checks are reused when widening endpoint connections.
-  const edges = new Map([...graph.edges].map(([id, rows]) => [id, [...rows]]));
+  // Only destination connector lists differ between searches.
+  const connectors = new Map();
+  const outgoing = id => connectors.get(id) ?? graph.edges.get(id) ?? [];
   // A little padding lets places immediately beside a coverage edge snap to it.
   const outside = point => point.longitude < bounds.west - .002 || point.longitude > bounds.east + .002
     || point.latitude < bounds.south - .002 || point.latitude > bounds.north + .002;
@@ -332,15 +337,20 @@ function searchRoads(elements, cameras, origin, destination, {
   onProgress({ stage: 'graph', nodes: roadNodes.size, directedEdges: physicalEdges.length });
 
   const nearest = place => {
-    let gap = Infinity;
-    const nearby = [];
-    for (const edge of physicalEdges) {
-      const candidate = project(place, edge);
-      gap = Math.min(gap, candidate.gap);
-      if (candidate.gap <= snapLimitMeters) nearby.push(candidate);
+    if (!graph.snaps.has(place)) {
+      let gap = Infinity;
+      const nearby = [];
+      for (const edge of physicalEdges) {
+        const candidate = project(place, edge);
+        gap = Math.min(gap, candidate.gap);
+        if (candidate.gap <= snapLimitMeters) nearby.push(candidate);
+      }
+      nearby.sort((a,b) => a.gap - b.gap);
+      graph.snaps.set(place, {gap, candidates:nearby.slice(0,64)});
     }
-    return { gap, candidates: nearby.filter(item => widenEndpoints || item.gap <= gap + 30)
-      .sort((a, b) => a.gap - b.gap).slice(0, widenEndpoints ? 64 : 12) };
+    const snap = graph.snaps.get(place);
+    return widenEndpoints ? snap : {gap:snap.gap,
+      candidates:snap.candidates.slice(0,12).filter(item => item.gap <= snap.gap + 30)};
   };
   const startSnap = nearest(origin), endSnap = nearest(destination);
   onProgress({ stage: 'snap', originGap: startSnap.gap, destinationGap: endSnap.gap });
@@ -364,7 +374,8 @@ function searchRoads(elements, cameras, origin, destination, {
     }
     const node = { ...snapped, id: 'end-' + index, tags: {} };
     const arrival = shortEdge(edge, edge.from, node, fraction);
-    edges.get(edge.from.id).push(arrival);
+    if (!connectors.has(edge.from.id)) connectors.set(edge.from.id, [...outgoing(edge.from.id)]);
+    connectors.get(edge.from.id).push(arrival);
     finishes.set(node.id, gap);
   }
   const pending = new RouteQueue(), cost = new Map(), parent = new Map();
@@ -397,7 +408,7 @@ function searchRoads(elements, cameras, origin, destination, {
   for (const [index, { edge, snapped, gap, fraction }] of startSnap.candidates.entries()) {
     if (fraction <= 0.0001 || fraction >= 0.9999) {
       const node = fraction <= 0.0001 ? edge.from : edge.to;
-      for (const next of edges.get(node.id) ?? []) enqueue(next, startCost(next, gap));
+      for (const next of outgoing(node.id)) enqueue(next, startCost(next, gap));
       continue;
     }
     const node = { ...snapped, id: 'start-' + index, tags: {} };
@@ -416,7 +427,7 @@ function searchRoads(elements, cameras, origin, destination, {
     if (!permitted(tags) || (tags.barrier && !publicValues.has(tags.motor_vehicle ?? tags.access)
       && !['cattle_grid', 'toll_booth', 'border_control', 'entrance'].includes(tags.barrier))) return [];
     const restrictions = rules.get(edge.to.id + ':' + edge.way) ?? [];
-    return (edges.get(edge.to.id) ?? []).filter(next => next.physicalTo !== edge.physicalFrom
+    return outgoing(edge.to.id).filter(next => next.physicalTo !== edge.physicalFrom
       && !restrictions.some(rule => rule.only ? !rule.ways.has(next.way) : !rule.uTurn && rule.ways.has(next.way)));
   }
   function turnDelay(incoming, next) {

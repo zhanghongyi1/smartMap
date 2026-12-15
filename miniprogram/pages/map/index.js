@@ -69,6 +69,13 @@ Page({
       }
     });
   },
+  openOverview() {
+    this.setData({sheet:''}, () => this.fitRoute());
+  },
+  replanFromOptions() {
+    this.closeSheet();
+    this.rerouteFromFix();
+  },
   openSheet(event) {
     if (event.currentTarget.dataset.sheet === 'favorites') this.initializeFavorites();
     this.setData({sheet:event.currentTarget.dataset.sheet});

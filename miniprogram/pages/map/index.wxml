@@ -4,5 +4,6 @@
   <include src="./views/map-viewport.wxml" />
   <include src="./views/planner-panel.wxml" />
   <include src="./views/route-panel.wxml" />
+  <include src="./views/navigation-footer.wxml" />
   <include src="./views/sheet.wxml" />
 </view>

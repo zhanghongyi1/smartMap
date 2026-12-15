@@ -100,7 +100,10 @@ module.exports = {
         origin:coordinate(start), destination:coordinate(end),
         originHeading:start === this.locatedOrigin ? planningHeading(start) : undefined,
       }, progress => {
-        if (this.visible && progress.tiles) this.setData({status:'已加载 ' + progress.tiles + ' 个路网瓦片…'});
+        if (!this.visible) return;
+        if (progress.tiles) this.setData({status:'正在构建路网，已加载 ' + progress.tiles + ' 块地图…'});
+        if (progress.stage === 'graph') this.setData({status:'正在比较可行路线…'});
+        if (progress.stage === 'review') this.setData({status:'正在复核路线点位…'});
       });
       let route;
       try {

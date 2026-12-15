@@ -87,13 +87,8 @@ loaders = [
 (utils/'road-loaders.js').write_text(
     'module.exports = [\n' + '\n'.join(loaders) + '\n];\n'
 )
-for name in ['route-planner','local-road-router']:
- s=(root/f'{name}.mjs').read_text();names=re.findall(r'^export (?:async )?(?:function|class|const) (\w+)',s,re.M)
- s=s.replace("import { createPointReviewer } from './route-planner.mjs';","const { createPointReviewer } = require('./route-planner');")
- s=re.sub(r'^export ', '',s,flags=re.M)
- # Array.at is unavailable on some supported WeChat JS engines.
- s=re.sub(r'(\b\w+)\.at\(-1\)',r'\1[\1.length - 1]',s)
- (engine/f'{name}.js').write_text(s+'\nmodule.exports = { '+', '.join(names)+' };\n')
+from build_engine import build_engine
+build_engine(root)
 (utils/'road-manifest.js').write_text('module.exports='+json.dumps(manifest,ensure_ascii=False,separators=(',',':'))+';\n')
 (utils/'road-index.js').write_text('module.exports='+json.dumps(index,separators=(',',':'))+';\n')
 cameras=json.loads((root/'cardududu-cameras.json').read_text())['cameras']

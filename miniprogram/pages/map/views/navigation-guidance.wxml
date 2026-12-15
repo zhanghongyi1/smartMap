@@ -1,10 +1,9 @@
-<view wx:if="{{navigating && !sheet}}" class="navigation-guidance" style="margin-top:{{controlsTop + 4}}px">
+<view wx:if="{{navigating && !sheet}}" class="navigation-guidance" style="margin-top:{{controlsTop + 5}}px">
   <view wx:if="{{guidance.maneuver && !replanning}}" class="maneuver" aria-label="前方 {{guidance.maneuver.distance}} {{guidance.maneuver.unit}} {{guidance.maneuver.instruction}}">
-    <text class="maneuver-arrow">{{guidance.maneuver.arrow}}</text>
+    <view class="maneuver-arrow"><view class="turn-symbol {{guidance.maneuver.arrow}}"></view></view>
     <view class="maneuver-instruction">
       <view><text class="maneuver-distance">{{guidance.maneuver.distance}}</text><text class="maneuver-unit">{{guidance.maneuver.unit}}</text></view>
       <text class="maneuver-direction">{{guidance.maneuver.instruction}}</text>
-      <text wx:if="{{guidance.maneuver.road}}" class="maneuver-road">{{guidance.maneuver.road}}</text>
     </view>
   </view>
   <view wx:else class="maneuver-status" aria-live="polite">
@@ -16,14 +15,16 @@
     <text wx:if="{{guidance.recommended}}" class="lane-recommendation">走左起第 {{guidance.recommended}} 车道</text>
     <view wx:if="{{guidance.lanes.length}}" class="lanes" aria-label="{{guidance.laneText}}">
       <view wx:for="{{guidance.lanes}}" wx:key="number" class="lane {{item.selected ? 'recommended' : ''}}">
-        <text class="lane-arrow">{{item.arrows}}</text><text class="lane-number">{{item.number}}</text>
+        <view class="lane-arrows">
+          <view wx:for="{{item.arrows}}" wx:for-item="arrow" wx:key="*this" class="turn-symbol {{arrow}}"></view>
+        </view><text class="lane-number">{{item.number}}</text>
       </view>
     </view>
     <view wx:elif="{{guidance.branches.length}}" class="junction-branches">
-      <text wx:for="{{guidance.branches}}" wx:key="id" class="branch {{item.selected ? 'recommended' : ''}}" aria-label="{{item.direction}}">{{item.arrow}}</text>
+      <view wx:for="{{guidance.branches}}" wx:key="id" class="branch {{item.selected ? 'recommended' : ''}}" aria-label="{{item.direction}}"><view class="turn-symbol {{item.arrow}}"></view></view>
     </view>
     <view wx:if="{{guidance.signalMeters}}" class="signal-guidance">
-      <image src="/assets/map-signal.png" class="ui-icon" mode="aspectFit" />信号灯 · {{guidance.signalMeters}} 米
+      <view class="traffic-light"><view></view><view></view><view></view></view>信号灯 · {{guidance.signalMeters}} 米
     </view>
   </block>
 </view>

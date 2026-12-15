@@ -1,0 +1,28 @@
+<view wx:if="{{navigating && !sheet}}" class="bottom preview-bottom navigation-footer">
+  <view class="drive-card">
+    <button wx:if="{{!following}}" class="drive-primary" bindtap="resumeFollowing">
+      <view class="drive-icon icon-follow"></view>继续导航
+    </button>
+    <view wx:if="{{replanError}}" class="address-error" aria-live="polite">{{replanError}}</view>
+    <view class="trip-estimate">
+      <text>{{trip ? trip.distance + ' · ' + trip.minutes + ' 分' : '等待行程进度'}}</text>
+      <text class="trip-eta">{{trip.eta ? '预计 ' + trip.eta + ' 到达' : '—'}}</text>
+    </view>
+    <view class="drive-controls">
+      <button class="drive-control" aria-label="退出导航" bindtap="stopNavigation"><view class="drive-icon icon-exit"></view></button>
+      <view class="speed-badge">
+        <text>{{speedLabel}}</text><text class="speed-unit">{{mode === 'simulation' ? '模拟 km/h' : 'km/h'}}</text>
+      </view>
+      <button wx:if="{{canReturn}}" class="drive-control" disabled="{{replanning}}" bindtap="returnToOrigin"
+        aria-label="{{returnWaiting ? '取消等待定位返航' : '一键返航'}}">
+        <view class="drive-icon {{returnWaiting ? 'icon-exit' : 'icon-return'}}"></view>
+      </button>
+      <button class="drive-control" aria-label="导航设置" data-sheet="options" bindtap="openSheet"><view class="drive-icon icon-sliders"></view></button>
+    </view>
+    <progress percent="{{trip.percent || 0}}" stroke-width="4" border-radius="2" activeColor="#1256bd" backgroundColor="#e6e6eb" aria-label="路线进度" />
+    <button wx:if="{{mode === 'simulation'}}" class="drive-primary" bindtap="toggleSimulation" disabled="{{replanning}}">
+      <view class="drive-icon {{simulationRunning ? 'icon-pause' : 'icon-play'}}"></view>
+      {{simulationRunning ? '暂停模拟' : arrived ? '再开一遍' : '继续模拟'}}
+    </button>
+  </view>
+</view>

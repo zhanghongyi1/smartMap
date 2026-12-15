@@ -1,7 +1,7 @@
 <view wx:if="{{sheet}}" class="sheet">
   <view class="sheet-header" style="padding-top:{{controlsTop}}px">
     <view class="bar" style="height:{{headerHeight}}px">
-      <text class="bar-title">{{sheet === 'destination' ? '搜索目的地' : sheet === 'origin' ? '搜索起点' : sheet === 'favorites' ? '常用路线' : sheet === 'details' ? '路线详情' : sheet === 'review' ? '点位复核' : sheet === 'options' ? '路线选项' : '设置'}}</text>
+      <text class="bar-title">{{sheet === 'destination' ? '搜索目的地' : sheet === 'origin' ? '搜索起点' : sheet === 'favorites' ? '常用路线' : sheet === 'details' ? '路线详情' : sheet === 'review' ? '点位复核' : sheet === 'options' ? (navigating ? '导航设置' : '路线选项') : '设置'}}</text>
       <button class="pill sheet-close" bindtap="closeSheet">返回</button>
     </view>
   </view>

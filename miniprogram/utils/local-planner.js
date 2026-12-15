@@ -30,12 +30,12 @@ function loadPackage(n) {
 function fsCall(fs, name, options) {
   return new Promise((resolve, reject) => fs[name]({...options,success:resolve,fail:reject}));
 }
-function fetchTile(path) {
-  const task=readTile(path); pendingTiles.add(task);
+function fetchTile(path,packed=false) {
+  const task=readTile(path,packed); pendingTiles.add(task);
   task.then(()=>pendingTiles.delete(task),()=>pendingTiles.delete(task));
   return task;
 }
-async function readTile(path) {
+async function readTile(path,packed) {
   if (path === './local-road-tiles/manifest.json') return {ok:true,json:async()=>manifest};
   const match = /^\.\/local-road-tiles\/(\d+-\d+)\.json$/.exec(path);
   if (!match || index[match[1]] === undefined) return {ok:false};
@@ -49,14 +49,56 @@ async function readTile(path) {
     // Write the bundled bytes into the mini-program sandbox before unzipping.
     await fsCall(fs, 'writeFile', {filePath:zipFilePath, data:tiles[key], encoding:'base64'});
     await fsCall(fs, 'unzip', {zipFilePath, targetPath:target});
-    const binary = await fsCall(fs, 'readFile', {filePath:`${target}/${key}.bin`});
+    const binary = await fsCall(fs, 'readFile', {filePath:`${target}/${key}.bin`, ...(packed ? {encoding:'base64'} : {})});
     const metadata = await fsCall(fs, 'readFile', {filePath:`${target}/${key}.json`, encoding:'utf8'});
+    if (packed) return {binary:binary.data, metadata:metadata.data};
     const elements = decodeRoadTile(binary.data, metadata.data);
     return {ok:true, json:async()=>({elements})};
   } finally {
     // At most six tiles are inflated concurrently; don't retain a second copy on disk.
     try {await fsCall(fs,'rmdir',{dirPath:target,recursive:true});} catch (_) {}
   }
+}
+// One isolated graph per request. The page only performs package and file I/O.
+async function compute(origin,destination,options,elements) {
+  const local = () => elements
+    ? routeOnLocalRoads(elements,cameras,origin,destination,{...options,snapLimitMeters:240})
+    : routeFromTileFiles(cameras,origin,destination,{...options,fetchTile});
+  if (typeof wx.createWorker !== 'function') return local();
+  let thread, timer, closed = false;
+  try {
+    thread = wx.createWorker('workers/planner.js');
+    return await new Promise((resolve,reject) => {
+      const unavailable = () => reject(Object.assign(Error('后台算路不可用'),{unavailable:true}));
+      timer = setTimeout(unavailable,4000);
+      thread.onProcessKilled?.(unavailable);
+      thread.onError?.(unavailable);
+      thread.onMessage(async message => {
+        if (closed) return;
+        try {
+          if (message.type === 'ready') {
+            clearTimeout(timer);
+            timer = setTimeout(()=>reject(Error('路线规划超时，请缩短路线后重试。')),120000);
+            thread.postMessage({type:'plan',origin,destination,cameras,manifest,elements,originHeading:options.originHeading});
+          } else if (message.type === 'tile') {
+            const data = await fetchTile(message.path,true);
+            if (!data.binary) throw Error('路网瓦片缺失');
+            if (!closed) thread.postMessage({type:'tile',path:message.path,...data});
+          } else if (message.type === 'progress') options.onProgress(message.progress);
+          else if (message.type === 'result') resolve(message.result);
+          else if (message.type === 'error') reject(Error(message.message));
+        } catch (error) { reject(error); }
+      });
+    });
+  } catch (error) {
+    if (thread && !error.unavailable) throw error;
+  } finally {
+    closed = true;
+    clearTimeout(timer);
+    thread?.terminate();
+    await Promise.allSettled([...pendingTiles]);
+  }
+  return local();
 }
 async function planRoute(input, onProgress=()=>{}) {
   if(planning) throw Error('正在规划，请稍候');
@@ -72,12 +114,12 @@ async function planRoute(input, onProgress=()=>{}) {
     let updated;
     if (elements) {
       try {
-        updated = routeOnLocalRoads(elements, cameras, origin, destination, {...options, snapLimitMeters:240});
+        updated = await compute(origin,destination,options,elements);
         const alternatives = verifiedRoutes(updated, review);
         if (alternatives.length) return {...alternatives[0], alternatives, source:'updated'};
       } catch (_) { /* A bad local update must not disable bundled planning. */ }
     }
-    const result = await routeFromTileFiles(cameras,origin,destination,{...options,fetchTile});
+    const result = await compute(origin,destination,options);
     const alternatives = verifiedRoutes(result, review);
     if (alternatives.length) return {...alternatives[0], alternatives, source:'bundled'};
     const failure = result.reason === 'OUTSIDE_LOCAL_COVERAGE' && updated ? updated : result;

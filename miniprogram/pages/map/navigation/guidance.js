@@ -1,11 +1,13 @@
 const { meters } = require('../../../utils/navigation');
 const { uprightMarkers } = require('../route-overlays');
 const directionSymbols = {
-  左转:'↰', 右转:'↱', 走右转专用道:'↱', 掉头:'↶', 调头:'↶', 进入环岛:'⟳',
-  偏左转:'↖', 靠左:'↖', 走左侧分岔:'↖', 偏右转:'↗', 靠右:'↗', 走右侧分岔:'↗',
-  左后转:'↙', 右后转:'↘', 驶入匝道:'⇗', 匝道:'⇗', 汇入主路:'⇗', 汇入辅路:'⇗',
+  左转:'turn-left', 右转:'turn-right', 走右转专用道:'turn-right', 掉头:'turn-back', 调头:'turn-back', 进入环岛:'turn-circle',
+  偏左转:'slight-left', 靠左:'slight-left', 走左侧分岔:'slight-left',
+  偏右转:'slight-right', 靠右:'slight-right', 走右侧分岔:'slight-right',
+  左后转:'back-left', 右后转:'back-right', 向左并道:'merge-left', 向右并道:'merge-right',
+  驶入匝道:'turn-sign', 匝道:'turn-sign', 汇入主路:'turn-sign', 汇入辅路:'turn-sign',
 };
-const directionSymbol = direction => directionSymbols[direction] || '↑';
+const directionSymbol = direction => directionSymbols[direction] || 'turn-up';
 
 module.exports = {
   visibleNavigationLandmarks(overview) {
@@ -102,7 +104,7 @@ module.exports = {
     this.navigationProgress = cue.progress;
     const camera = this.followNavigationPosition(position, cue, view);
     const lanes = (cue.lanes || []).map((lane, index) => ({
-      ...lane, number:index + 1, arrows:lane.directions.map(directionSymbol).join(' ') || '–',
+      ...lane, number:index + 1, arrows:lane.directions.length ? lane.directions.map(directionSymbol) : ['turn-none'],
     }));
     const recommended = lanes.filter(lane => lane.selected).map(lane => lane.number).join('、');
     const guidance = {

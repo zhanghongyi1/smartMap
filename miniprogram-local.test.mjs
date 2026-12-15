@@ -39,7 +39,7 @@ const fs={
  readFile(o) {
    const slash = o.filePath.lastIndexOf('/');
    const data = extracted.get(o.filePath.slice(0, slash)).get(o.filePath.slice(slash + 1));
-   if (o.encoding === 'utf8') o.success({data:data.toString()});
+   if (o.encoding) o.success({data:data.toString(o.encoding)});
    else o.success({data:data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)});
  },
  rmdir(o){extracted.delete(o.dirPath);written.delete(o.dirPath + '/tile.zip');written.delete(o.dirPath + '/places.zip');o.success({});}
@@ -67,6 +67,7 @@ require.cache[require.resolve('./miniprogram/utils/road-loaders')] = {
 };
 const {planRoute} = require('./miniprogram/utils/local-planner');
 
+let reference;
 const input={origin:'116.272825,40.047479',destination:'116.347597,40.073371'};
 test('in-app planner retries failed subpackage then solves real branch route locally',async()=>{
  await assert.rejects(planRoute(input),/路网分包加载失败/);
@@ -76,6 +77,7 @@ test('in-app planner retries failed subpackage then solves real branch route loc
    {type:'way',id:3,nodes:[1,2],tags:{highway:'primary'}},
  ]});
  const route=await planRoute(input);
+ reference=route;
  delete fs.readFileSync;
  assert.equal(route.source,'bundled');
  assert.equal(route.alternatives.length,2);
@@ -123,6 +125,30 @@ test('bundled POI search includes stations, residential areas, business parks an
  assert((await search('龙跃苑2区')).some(p=>p.kind==='住宅区'));
  assert((await search('腾讯')).some(p=>p.name==='腾讯园区'));
  assert((await search('医院')).length > 20);
+ assert.equal(extracted.size,0);
+ assert.equal(written.size,0);
+});
+
+import {Worker} from 'node:worker_threads';
+test('worker returns the same verified alternatives while the page stays responsive',async t=>{
+ let ticks = 0, completed = 0;
+ const timer = setInterval(()=>ticks++,20);
+ t.after(()=>{clearInterval(timer);delete wx.createWorker;});
+ wx.createWorker = path => {
+   const thread = new Worker(`
+     const {parentPort} = require('node:worker_threads');
+     global.worker = {onMessage:f=>parentPort.on('message',f),postMessage:m=>parentPort.postMessage(m)};
+     require(${JSON.stringify(require.resolve('./miniprogram/'+path))});
+   `,{eval:true});
+   return {postMessage:m=>thread.postMessage(m),onMessage:f=>thread.on('message',m=>{
+     if (m.type==='result') completed++;
+     f(m);
+   }),onError:f=>thread.on('error',f),terminate:()=>thread.terminate()};
+ };
+ const result=await planRoute(input);
+ assert.equal(completed,1);
+ assert(ticks>2);
+ assert.deepEqual(result,reference);
  assert.equal(extracted.size,0);
  assert.equal(written.size,0);
 });

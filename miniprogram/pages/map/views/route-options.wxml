@@ -25,6 +25,12 @@
   </view>
   <view wx:else class="group">
     <block wx:if="{{sheet === 'options'}}">
+      <block wx:if="{{navigating}}">
+        <view wx:if="{{currentRoad}}" class="group-title">{{currentRoad}}</view>
+        <button wx:if="{{following}}" class="list-action" bindtap="openOverview">全程概览</button>
+        <button wx:if="{{offRoute && mode === 'live' && !outsideFence}}" class="list-action" disabled="{{replanning}}" bindtap="replanFromOptions">从当前位置重新规划避让路线</button>
+        <button class="list-action" data-sheet="details" bindtap="openSheet">路线详情</button>
+      </block>
       <button class="list-action" bindtap="saveFavorite" disabled="{{replanning}}">☆ 加入常用路线</button>
       <button class="list-action" bindtap="toggleTraffic">{{traffic ? '关闭路况' : '显示路况'}}</button>
       <picker class="list-action" range="{{['1 倍','5 倍','15 倍']}}" value="{{simulationRate === 1 ? 0 : simulationRate === 5 ? 1 : 2}}" bindchange="setSimulationRate">模拟速度 · {{simulationRate}} 倍</picker>
