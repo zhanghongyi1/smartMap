@@ -152,6 +152,27 @@ test('tile selection includes the corridor across both endpoint tiles and room f
     ['2320-800', '2321-800', '2322-800']);
 });
 
+test('long trips search the wider tile corridor even if a local route exists', async () => {
+  const a = { type:'node', id:1, lon:116.01, lat:40.01 };
+  const b = { type:'node', id:2, lon:116.31, lat:40.01 };
+  const c = { type:'node', id:3, lon:116.01, lat:40.09 };
+  const d = { type:'node', id:4, lon:116.31, lat:40.09 };
+  const local = { type:'way', id:10, nodes:[1,2], tags:{highway:'primary', maxspeed:'40', name:'普通路'} };
+  const motorway = { type:'way', id:20, nodes:[1,3,4,2], tags:{highway:'motorway', maxspeed:'120', name:'测试高速'} };
+  const manifest = { tileSize:.01, tiles:['11601-4001','11601-4009'], bounds:[116,40,116.4,40.1] };
+  const requested = [];
+  const fetchTile = async path => {
+    requested.push(path);
+    const data = path.endsWith('manifest.json') ? manifest
+      : path.endsWith('11601-4001.json') ? {elements:[a,b,local]} : {elements:[c,d,motorway]};
+    return {ok:true, json:async()=>data};
+  };
+  const result = await routeFromTileFiles([], toGcj02(a), toGcj02(b), {fetchTile});
+  assert.ok(requested.some(path => path.endsWith('11601-4009.json')));
+  assert.ok(result.route.roadNames.includes('测试高速'));
+  assert.deepEqual(result.blockers, []);
+});
+
 const bundledCameras = JSON.parse(readFileSync(new URL('./cardududu-cameras.json', import.meta.url))).cameras;
 const fetchBundledTile = async path => {
   const url = new URL(path, import.meta.url);
@@ -176,6 +197,26 @@ test('bundled corridor supports Doudian services to Longyueyuan', async () => {
   const result = await planBundledRoute(point(116.08072369518449, 39.62902784473903), point(116.347597, 40.073371), 2);
   assert.equal(result.blockers.length, 0);
   assert.ok(result.originGapMeters < 20);
+});
+
+test('route to the Daxing airport area can use the sixth ring while avoiding all points', async () => {
+  const start = point(116.272825, 40.047479);
+  const end = point(116.41455083257257, 39.513396348010154);
+  const result = await planBundledRoute(start, end);
+  assert.deepEqual(result.blockers, []);
+  let sixthRingMeters = 0;
+  for (let i = 1; i < result.route.coordinates.length; i++) {
+    if (!/六环/.test(result.route.roadNames[i])) continue;
+    const a = result.route.coordinates[i - 1], b = result.route.coordinates[i];
+    sixthRingMeters += 111195 * Math.hypot(a.latitude - b.latitude,
+      (a.longitude - b.longitude) * Math.cos((a.latitude + b.latitude) * Math.PI / 360));
+  }
+  assert.ok(sixthRingMeters > 7000);
+  assert.ok(result.distanceMeters < 115000);
+  assert.ok(result.durationSeconds < 165 * 60);
+  const unchecked = await routeFromTileFiles([], start, end, { fetchTile: fetchBundledTile });
+  assert.ok(unchecked.distanceMeters < result.distanceMeters * .8);
+  assert.ok(createPointReviewer(bundledCameras)(unchecked.route).length > 0);
 });
 
 test('Longyueyuan to Lenovo east campus returns two ranked local routes', async () => {

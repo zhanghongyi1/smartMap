@@ -68,6 +68,42 @@ test('search retains a faster detour that initially travels away from the destin
   assert.ok(result.durationSeconds < 220);
 });
 
+test('long trips prefer a reasonable motorway detour without changing displayed travel time', () => {
+  const build = (length, offset) => {
+    const points = [
+      { latitude: 40, longitude: 116 },
+      { latitude: 40 + offset, longitude: 116 },
+      { latitude: 40 + offset, longitude: 116 + length },
+      { latitude: 40, longitude: 116 + length },
+    ];
+    const nodes = points.map((point, index) => ({ type: 'node', id: index + 1, ...point }));
+    return { points, elements: [...nodes,
+      { type: 'way', id: 10, nodes: [1, 4], tags: { highway: 'primary', maxspeed: '80', name: '普通路' } },
+      { type: 'way', id: 20, nodes: [1, 2, 3, 4], tags: { highway: 'motorway', maxspeed: '80', name: '测试高速' } }] };
+  };
+  const solve = (fixture, cameras = [], extra = {}) => routeOnLocalRoads(fixture.elements, cameras,
+    fixture.points[0], fixture.points[3], { convert: node => node, snapLimitMeters: 5, ...extra });
+  const long = build(.3, .015);
+  const result = solve(long, [], { alternativeCount: 2 });
+  assert.deepEqual(result.route.coordinates, long.points);
+  assert.deepEqual(result.alternatives[0].route, result.route);
+  assert.deepEqual(result.alternatives[1].route.coordinates, [long.points[0], long.points[3]]);
+  assert.ok(result.durationSeconds > result.alternatives[1].durationSeconds);
+  assert.ok(result.durationSeconds <= result.alternatives[1].durationSeconds * 1.3);
+  assert.ok(Math.abs(result.durationSeconds - result.distanceMeters / 80 * 3.6) < 1e-7);
+  assert.deepEqual(solve(long).route.coordinates, long.points);
+
+  const short = build(.1, .005);
+  assert.deepEqual(solve(short).route.coordinates, [short.points[0], short.points[3]]);
+  const excessive = build(.3, .04);
+  assert.deepEqual(solve(excessive).route.coordinates, [excessive.points[0], excessive.points[3]]);
+  const slow = build(.3, .015);
+  slow.elements.at(-1).tags.maxspeed = '65';
+  assert.deepEqual(solve(slow).route.coordinates, [slow.points[0], slow.points[3]]);
+  const camera = { id: 'motorway-blocker', longitude: 116.15, latitude: 40.015, tags: '西向东' };
+  assert.deepEqual(solve(long, [camera]).route.coordinates, [long.points[0], long.points[3]]);
+});
+
 test('overpass and ground road crossings do not connect without shared topology', () => {
   const node = (id, longitude, latitude) => ({ type: 'node', id, longitude, latitude });
   const elements = [node(1,116,40),node(2,116.005,40),node(3,116.01,40),

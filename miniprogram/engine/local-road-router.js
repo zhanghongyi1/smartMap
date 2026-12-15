@@ -5,6 +5,7 @@ const publicValues = new Set(['yes', 'designated', 'permissive', 'official']);
 const driveable = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service)(_link)?$/;
 const earthRadius = 6378245;
 const eccentricity = 0.006693421622965943;
+const longRouteMeters = 20000;
 
 function toGcj02({ lat, lon }) {
   const x = lon - 105, y = lat - 35;
@@ -137,26 +138,54 @@ function routeOnLocalRoads(elements, cameras, origin, destination, options = {})
     if (result.reason !== 'NO_CLEAR_CONNECTED_ROUTE' || (options.snapLimitMeters ?? 85) <= 30) return result;
     return searchRoads(elements, cameras, origin, destination, searchOptions, true, graph);
   };
-  if ((options.alternativeCount ?? 1) < 2) return solve(options);
-  const penalties = new Map();
-  let current = solve({ ...options, collectSegments: true, penalties });
-  if (!current.route || current.blockers.length) return current;
-  const first = current, candidates = [first];
+  const first = solve({ ...options, collectSegments: true });
+  if (!first.route || first.blockers.length) {
+    const { _segments, ...route } = first;
+    return route;
+  }
+  const score = route => route.durationSeconds + 4 * (route.originGapMeters + route.destinationGapMeters);
+  const motorwayMeters = route => route._segments.reduce((sum, segment) =>
+    sum + (/^motorway(_link)?$/.test(segment.highway) ? segment.meters : 0), 0);
+  let preferred = first, preferredFactor = 1;
+  if (first.distanceMeters >= longRouteMeters) {
+    for (const motorwayFactor of [.7, .85]) {
+      const candidate = solve({ ...options, collectSegments: true, motorwayFactor });
+      if (candidate.route && !candidate.blockers.length
+          && candidate.durationSeconds <= first.durationSeconds * 1.3
+          && candidate.distanceMeters <= first.distanceMeters * 1.3
+          && score(candidate) <= score(first) * 1.3) {
+        if (motorwayMeters(candidate) > motorwayMeters(first) + 1) {
+          preferred = candidate;
+          preferredFactor = motorwayFactor;
+        }
+        break;
+      }
+    }
+  }
+  if ((options.alternativeCount ?? 1) < 2) {
+    const { _segments, ...route } = preferred;
+    return route;
+  }
+  const penalties = new Map(), candidates = [preferred];
   const overlap = (a, b) => {
     const segments = new Map(a._segments.map(s => [s.key, s.meters]));
     const shared = b._segments.reduce((sum, s) => sum + Math.min(s.meters, segments.get(s.key) ?? 0), 0);
     return shared / Math.max(1, Math.min(a.distanceMeters, b.distanceMeters));
   };
+  if (preferred !== first && overlap(preferred, first) < .9) candidates.push(first);
+  let current = preferred;
   for (let attempt = 1; attempt <= 4; attempt++) {
     for (const { key } of current._segments) penalties.set(key, (penalties.get(key) ?? 0) + .8);
-    const next = solve({ ...options, collectSegments: true, penalties });
+    const next = solve({ ...options, collectSegments: true, penalties,
+      motorwayFactor: preferredFactor });
     if (!next.route || next.blockers.length) break;
     current = next;
     if (next.durationSeconds > first.durationSeconds * 1.8 + 180 || next.distanceMeters > first.distanceMeters * 1.6 + 1500) continue;
     if (candidates.every(candidate => overlap(candidate, next) < .9)) candidates.push(next);
   }
-  const score = route => route.durationSeconds + 4 * (route.originGapMeters + route.destinationGapMeters);
-  candidates.sort((a, b) => score(a) - score(b) || a.distanceMeters - b.distanceMeters);
+  const others = candidates.slice(1).sort((a, b) => score(a) - score(b) || a.distanceMeters - b.distanceMeters);
+  if (preferred !== first) candidates.splice(1, candidates.length - 1, ...others);
+  else candidates.sort((a, b) => score(a) - score(b) || a.distanceMeters - b.distanceMeters);
   const alternatives = candidates.slice(0, 2).map(({ _segments, ...route }) => route);
   return { ...alternatives[0], alternatives };
 }
@@ -288,7 +317,7 @@ function prepareRoadGraph(elements, cameras, convert) {
 
 function searchRoads(elements, cameras, origin, destination, {
   convert = toGcj02, snapLimitMeters = 85, onProgress = () => {}, originHeading,
-  penalties = new Map(), collectSegments = false,
+  penalties = new Map(), collectSegments = false, motorwayFactor = 1,
 }, widenEndpoints = false, graph = prepareRoadGraph(elements, cameras, convert)) {
   const { points, roadNodes, review, rules, physicalEdges, bounds } = graph;
   // Only endpoint connectors mutate adjacency lists; base road edges and their
@@ -354,7 +383,8 @@ function searchRoads(elements, cameras, origin, destination, {
     pending.push(edge, seconds);
   }
   const gapCost = 4;
-  const travelCost = edge => edge.seconds * (1 + (penalties.get(segmentKey(edge)) ?? 0));
+  const travelCost = edge => edge.seconds * (1 + (penalties.get(segmentKey(edge)) ?? 0))
+    * (/^motorway(_link)?$/.test(edge.highway) ? motorwayFactor : 1);
   const startCost = (edge, gap) => {
     if (!Number.isFinite(originHeading)) return travelCost(edge) + gap * gapCost;
     const east = (edge.to.longitude - edge.from.longitude) * Math.cos(edge.from.latitude * Math.PI / 180);
@@ -487,16 +517,16 @@ function searchRoads(elements, cameras, origin, destination, {
     durationSeconds: segmentSeconds.reduce((sum, seconds) => sum + seconds, 0), segmentSeconds,
     originGapMeters: distance(origin, coordinates[0]), destinationGapMeters: distance(destination, coordinates[coordinates.length - 1]),
     roadNodes: roadNodes.size,
-    ...(collectSegments ? { _segments: path.map(edge => ({ key: segmentKey(edge), meters: edge.meters })) } : {}) };
+    ...(collectSegments ? { _segments: path.map(edge => ({ key: segmentKey(edge), meters: edge.meters, highway: edge.highway })) } : {}) };
 }
 
 
-function roadTileKeys(manifest, origin, destination, padding) {
+function roadTileKeys(manifest, origin, destination, padding, latitudePadding = padding) {
   const toTile = coordinate => Math.floor(coordinate / manifest.tileSize);
   const west = toTile(Math.min(origin.longitude, destination.longitude) - padding);
   const east = toTile(Math.max(origin.longitude, destination.longitude) + padding);
-  const south = toTile(Math.min(origin.latitude, destination.latitude) - padding);
-  const north = toTile(Math.max(origin.latitude, destination.latitude) + padding);
+  const south = toTile(Math.min(origin.latitude, destination.latitude) - latitudePadding);
+  const north = toTile(Math.max(origin.latitude, destination.latitude) + latitudePadding);
   return manifest.tiles.filter(key => {
     const [x, y] = key.split('-').map(Number);
     return x >= west && x <= east && y >= south && y <= north;
@@ -517,8 +547,15 @@ async function routeFromTileFiles(cameras, origin, destination, { onProgress = (
   let result = { reason: 'OUTSIDE_LOCAL_COVERAGE' };
   // Coordinates passed from the map are GCJ-02; cells are WGS84. Padding
   // covers the offset and leaves room for an alternate route.
-  for (const padding of [.025, .075]) {
-    const keys = roadTileKeys(manifest, origin, destination, padding).filter(key => !loaded.has(key));
+  const longitudeSpan = Math.abs(origin.longitude - destination.longitude);
+  const latitudeSpan = Math.abs(origin.latitude - destination.latitude);
+  const span = Math.max(longitudeSpan, latitudeSpan);
+  const longPadding = Math.max(.075, Math.min(.2, span * .35));
+  const paddings = distance(origin, destination) >= longRouteMeters
+    ? [[.075 + (longPadding - .075) * latitudeSpan / span, .075 + (longPadding - .075) * longitudeSpan / span]]
+    : [[.025, .025], [.075, .075]];
+  for (const [longitudePadding, latitudePadding] of paddings) {
+    const keys = roadTileKeys(manifest, origin, destination, longitudePadding, latitudePadding).filter(key => !loaded.has(key));
     if (!keys.length) continue;
     for (let start = 0; start < keys.length; start += 6) {
       await Promise.all(keys.slice(start, start + 6).map(async key => {
@@ -539,7 +576,8 @@ async function routeFromTileFiles(cameras, origin, destination, { onProgress = (
     onProgress({ stage: 'loaded', records: records.size, cameras: cameras.length, tiles: loaded.size });
     const candidate = routeOnLocalRoads([...records.values()], cameras, origin, destination, { snapLimitMeters: 240, onProgress, originHeading, alternativeCount });
     if (!result.route || (candidate.route && !candidate.blockers.length)) result = candidate;
-    if (result.route && !result.blockers.length && (result.alternatives?.length ?? 1) >= alternativeCount) break;
+    if (result.route && !result.blockers.length && result.distanceMeters < longRouteMeters
+        && (result.alternatives?.length ?? 1) >= alternativeCount) break;
   }
   return result;
 }
