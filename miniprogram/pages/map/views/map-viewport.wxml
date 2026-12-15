@@ -1,0 +1,8 @@
+<view class="map-viewport" hidden="{{sheet}}">
+  <map wx:for="{{[mapInstanceKey]}}" wx:key="*this" id="routeMap" class="route-map" latitude="{{latitude}}" longitude="{{longitude}}"
+    scale="{{zoom || 16}}" rotate="{{mapRotation || 0}}" skew="{{0}}" enable-overlooking="{{false}}"
+    polyline="{{mapLines}}" markers="{{markers}}" enable-traffic="{{hasRoute && traffic}}"
+    enable-3D enable-rotate="{{!showVehicleOverlay}}" bindregionchange="onMapRegionChange" />
+  <image wx:if="{{hasRoute && driverView && showVehicleOverlay}}" class="vehicle-overlay"
+    style="top:{{vehicleAnchor || 50}}%" src="/assets/route-vehicle.png" mode="aspectFit" />
+</view>

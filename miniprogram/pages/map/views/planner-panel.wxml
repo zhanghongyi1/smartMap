@@ -1,0 +1,32 @@
+<block wx:if="{{!hasRoute && !sheet}}">
+  <button class="map-control gear" style="top:{{controlsTop}}px"
+    aria-label="设置" data-sheet="settings" bindtap="openSheet"><image class="ui-icon " src="/assets/ui-settings.png" mode="aspectFit" /></button>
+  <view class="bottom planner-bottom">
+    <view class="map-tools">
+      <text wx:if="{{status}}" class="map-status" aria-live="polite">{{status}}</text>
+      <button class="map-control locate" aria-label="使用当前位置" bindtap="locate"><image class="ui-icon " src="/assets/ui-locate.png" mode="aspectFit" /></button>
+    </view>
+    <view class="card">
+      <view class="endpoints">
+        <view class="endpoint-list">
+          <button class="endpoint" data-field="origin" bindtap="openSearch" disabled="{{busy}}">
+            <image class="ui-icon endpoint-icon" src="/assets/ui-origin.png" mode="aspectFit" /><text class="{{origin ? '' : 'muted'}}">{{origin || '搜索起点'}}</text>
+          </button>
+          <view class="destination-row">
+            <button class="endpoint" data-field="destination" bindtap="openSearch" disabled="{{busy}}">
+              <image class="ui-icon endpoint-icon" src="/assets/ui-destination.png" mode="aspectFit" /><text class="{{destination ? '' : 'muted'}}">{{destination || '搜索目的地'}}</text>
+            </button>
+            <button wx:if="{{destination}}" class="search-clear" aria-label="清空目的地" disabled="{{busy}}" bindtap="clearDestination">×</button>
+          </view>
+        </view>
+        <button class="map-control swap" aria-label="交换起终点" disabled="{{busy}}" bindtap="swapEndpoints"><image class="ui-icon " src="/assets/ui-swap.png" mode="aspectFit" /></button>
+      </view>
+      <view class="shortcuts">
+        <button data-sheet="favorites" bindtap="openSheet" disabled="{{busy}}"><image class="ui-icon " src="/assets/ui-favorites.png" mode="aspectFit" /><text>常用路线</text></button>
+        <button data-field="destination" data-history="true" bindtap="openSearch" disabled="{{busy}}"><image class="ui-icon " src="/assets/ui-recent.png" mode="aspectFit" /><text>最近目的地</text></button>
+        <button wx:if="{{destination}}" data-field="destination" data-parking="{{true}}" bindtap="openSearch" disabled="{{busy}}">找停车场</button>
+      </view>
+      <button class="primary plan" bindtap="plan" loading="{{busy}}" disabled="{{busy || !origin || !destination}}">规划避让路线</button>
+    </view>
+  </view>
+</block>

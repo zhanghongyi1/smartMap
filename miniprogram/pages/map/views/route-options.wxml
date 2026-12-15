@@ -1,0 +1,44 @@
+<scroll-view class="sheet-body" scroll-y>
+  <view wx:if="{{sheet === 'favorites'}}" class="group">
+    <view wx:if="{{favoriteError}}" class="address-error">{{favoriteError}}</view>
+    <view wx:for="{{favorites}}" wx:key="key" class="search-result-row">
+      <button class="result" data-index="{{index}}" bindtap="selectFavorite">
+        <image class="ui-icon result-pin" src="/assets/ui-directions.png" mode="aspectFit" />
+        <view class="result-name">{{item.destination}}
+          <text>从 {{item.origin}} 出发</text>
+          <text>{{item.file ? item.distance + ' 公里 · ' + item.date : '旧版记录 · 打开后重新规划'}}</text>
+        </view>
+      </button>
+      <button class="result-action clear-history" data-key="{{item.key}}" bindtap="deleteFavorite">删除</button>
+    </view>
+    <view wx:if="{{!favorites.length}}" class="empty">可在路线预览中加入常用路线。</view>
+  </view>
+  <view wx:elif="{{sheet === 'details'}}" class="group">
+    <view class="group-title">{{origin}} → {{destination}}</view>
+    <view class="empty">{{routeOptions[selectedRoute]}} · 已通过避让复核 · {{usingUpdatedRoads ? '更新路网' : '内置路网'}}</view>
+    <view wx:if="{{originGap}}" class="empty">起点距可接入道路直线约 {{originGap}} 米</view>
+    <view wx:if="{{destinationGap}}" class="empty">驾车终点距目的地直线约 {{destinationGap}} 米</view>
+    <view wx:for="{{routeTurns}}" wx:key="distance" class="list-action">{{item.distance}} 米 · {{item.direction}} {{item.roadName}}</view>
+  </view>
+  <view wx:elif="{{sheet === 'review'}}" class="group">
+    <view wx:for="{{review}}" wx:key="id" class="list-action">{{item.name}} · {{item.reason}}</view>
+  </view>
+  <view wx:else class="group">
+    <block wx:if="{{sheet === 'options'}}">
+      <button class="list-action" bindtap="saveFavorite" disabled="{{replanning}}">☆ 加入常用路线</button>
+      <button class="list-action" bindtap="toggleTraffic">{{traffic ? '关闭路况' : '显示路况'}}</button>
+      <picker class="list-action" range="{{['1 倍','5 倍','15 倍']}}" value="{{simulationRate === 1 ? 0 : simulationRate === 5 ? 1 : 2}}" bindchange="setSimulationRate">模拟速度 · {{simulationRate}} 倍</picker>
+      <button wx:if="{{reviewCount}}" class="list-action" bindtap="showReview">点位复核 · {{reviewCount}} 个</button>
+      <button class="list-action" bindtap="exportRoute">导出路线 JSON</button>
+      <view wx:if="{{replanError}}" class="address-error">{{replanError}}</view>
+    </block>
+    <button class="list-action" bindtap="toggleVoice">{{voice ? '关闭语音播报' : '开启语音并试听'}}</button>
+    <picker class="list-action" range="{{['较慢','正常','较快']}}" value="{{voiceRate === 0.8 ? 0 : voiceRate === 1 ? 1 : 2}}" bindchange="setVoiceRate">语音速度 · {{voiceRate === 0.8 ? '较慢' : voiceRate === 1 ? '正常' : '较快'}}</picker>
+    <block wx:if="{{sheet === 'settings'}}">
+      <button class="list-action" bindtap="updateRoadNetwork" disabled="{{updatingRoads || busy || navigating}}">更新起终点周边路网</button>
+      <view wx:if="{{roadUpdateStatus}}" class="empty">{{roadUpdateStatus}}</view>
+      <button class="list-action" bindtap="settings">定位权限</button>
+      <button class="list-action" bindtap="privacy">隐私保护指引</button>
+    </block>
+  </view>
+</scroll-view>

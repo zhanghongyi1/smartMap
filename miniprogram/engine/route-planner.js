@@ -214,8 +214,7 @@ function createRouteReplay(coordinates, roadNames = [], roadClasses = []) {
   }
 
   function viewBearingAt(distance) {
-    const bearing = segmentBearing(pointAt(distance - 18), pointAt(distance + 18));
-    if (bearing !== null) return bearing;
+    // At a corner the outgoing segment must face up, even on short links.
     const index = segmentIndexAt(distance);
     return segmentBearing(stops[index].point, stops[index + 1].point);
   }

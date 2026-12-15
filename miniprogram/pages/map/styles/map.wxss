@@ -1,0 +1,5 @@
+.map-viewport { position: relative; flex: 1; min-height: 0; }
+.route-map { display: block; width: 100%; height: 100%; }
+.planner .map-viewport, .driving .map-viewport { position: absolute; inset: 0; }
+.vehicle-overlay { position: absolute; z-index: 1; left: 50%; width: 42px; height: 42px; transform: translate(-50%, -50%); pointer-events: none; }
+.driving .preview-bottom { margin-top: auto; }

@@ -1,0 +1,23 @@
+.preview-bottom { padding-top: 0; margin-top: -2rpx; }
+.preview-bottom .card { padding-top: 38rpx; padding-bottom: 28rpx; }
+.summary { display: flex; align-items: center; gap: 13rpx; margin-bottom: 38rpx; }
+.summary > text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 650; font-size: 27rpx; }
+.page .summary button, .page button.simulate, .page button.resume { white-space: nowrap; font-size: 24rpx; }
+.page button.fit { display: flex; align-items: center; justify-content: center; width: 70rpx !important; height: 70rpx; flex: none; border-radius: 20rpx; background: #f7f7fb; }
+.choices { display: flex; gap: 14rpx; }
+.page button.choice { flex: 1; min-width: 0; text-align: left; padding: 19rpx 17rpx; min-height: 112rpx; border-radius: 21rpx; background: #f2f2f7; color: #151518; }
+.page button.choice.selected { color: #1456a3; background: #d5dff1; }
+.choice > text { display: block; font-size: 23rpx; }
+.choice-title { display: flex; gap: 9rpx; align-items: center; font-size: 28rpx; font-weight: 650; margin-bottom: 8rpx; }
+.verified, .guidance { margin-top: 14rpx; font-size: 22rpx; color: #238655; }
+.guidance { color: #1456a3; }
+.trip { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-bottom: 7rpx; }
+.trip text { display: block; font-size: 22rpx; color: #555968; }
+.trip text:first-child, .trip-speed { font-size: 29rpx; font-weight: 650; color: #183958; }
+.trip-speed { text-align: right; white-space: nowrap; }
+.navigation-actions { flex-wrap: wrap; }
+.page .navigation-actions button { padding: 10rpx; font-size: 24rpx; }
+.actions { display: flex; gap: 15rpx; align-items: center; margin-top: 18rpx; }
+.page .actions button { display: flex; align-items: center; gap: 8rpx; white-space: nowrap; }
+.page button.simulate, .page button.fit:last-child { margin-left: auto !important; }
+.page button.simulate + button.fit { margin-left: 0 !important; }

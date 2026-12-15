@@ -20,3 +20,16 @@ curl -fL https://download.geofabrik.de/asia/china/beijing-latest.osm.pbf -o /tmp
 立交桥拓扑按 OSM 节点标识连接，平面交叉但不共享节点的桥上桥下道路不会直接连通。OSM `bridge`、`tunnel`、`layer` 标签随分块保留，但当前起终点吸附、导航匹配和点位复核主要使用二维位置及航向，未将高度或道路层级用于定位判定；重叠道路的层级仍可能匹配错误，桥上桥下点位也可能因二维距离产生误判。
 
 “龙跃苑四区 → 联想全球总部东区”作为两条可选路线回归用例。东区使用腾讯地点查询确认的 GCJ-02 坐标 116.274666、40.047574，与原有总部通用锚点区分。起终点位于园区或小区内时，路线通过本地可驾车道路接入。
+
+## 小程序地点索引
+
+独立地点数据取自 [BBBike 北京提取包](https://download.bbbike.org/osm/bbbike/Beijing/Beijing.osm.pbf)，© [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，按 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供。当前原文件修改日期为 2026-12-12，SHA-256 为 `f3736a7aff381a8eec5a5b1ee50f56e18a3e148f5d829fa561b0e7e78d6d5423`。覆盖范围与道路数据不同，不能保证收录全部商户或门牌。使用上面的 osmium 环境，先生成道路索引，再执行以下命令。
+
+```sh
+curl -fL https://download.bbbike.org/osm/bbbike/Beijing/Beijing.osm.pbf -o /tmp/Beijing.osm.pbf
+/tmp/smartmap-road-tools/bin/python scripts/extract-search-places.py /tmp/Beijing.osm.pbf > /tmp/smartmap-places.jsonl
+node scripts/build-place-index.mjs /tmp/smartmap-places.jsonl
+node --test miniprogram-local.test.mjs miniprogram.test.mjs
+```
+
+提取具名节点及封闭区域。区域使用外接矩形中心作为参考坐标，入口另行索引。对同一小网格内同名地点去重后转成 GCJ-02。缺少地址时标识 200 米以内最近的具名道路节点作为参考。分包中 places.js 保存 ZIP 压缩的 JSON 数组，每行依次为名称、经度乘十万、纬度乘十万、类别、地址或附近道路提示。

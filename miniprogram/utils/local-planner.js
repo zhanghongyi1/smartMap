@@ -1,6 +1,7 @@
 const { decodeRoadTile } = require('./road-tile-codec');
-const { routeFromTileFiles } = require('../engine/local-road-router');
-const { createRouteReplay } = require('../engine/route-planner');
+const { routeFromTileFiles, routeOnLocalRoads } = require('../engine/local-road-router');
+const {verifyCameras, verifiedRoutes} = require('./route-validation');
+const {readNetwork} = require('./road-updates');
 const manifest = require('./road-manifest');
 const index = require('./road-index');
 const cameras = require('./cameras');
@@ -65,23 +66,33 @@ async function planRoute(input, onProgress=()=>{}) {
   try {
     // Yield before CPU work so the loading state renders.
     await new Promise(resolve=>setTimeout(resolve,30));
-    const result=await routeFromTileFiles(cameras,origin,destination,{
-      fetchTile,onProgress,alternativeCount:2,originHeading:input.originHeading,
-    });
-    if(!result.route || result.blockers?.length) throw Error(`未找到通过点位复核的路线：${result.reason || '请调整道路入口'}`);
-    const alternatives = (result.alternatives ?? [result]).map(candidate => {
-      const {coordinates, roadNames, roadClasses} = candidate.route;
-      const replay = createRouteReplay(coordinates, roadNames, roadClasses);
-      if (!replay) throw Error('路线数据不完整');
-      return {
-        coordinates, roadNames, roadClasses, turns:replay.turns, distanceMeters:replay.length,
-        durationSeconds:candidate.durationSeconds, junctions:candidate.junctions,
-        trafficSignals:candidate.trafficSignals, segmentSeconds:candidate.segmentSeconds,
-        originGapMeters:candidate.originGapMeters, destinationGapMeters:candidate.destinationGapMeters,
-        reviewPoints:candidate.points,
-      };
-    });
-    return {...alternatives[0], alternatives};
+    const review = verifyCameras(cameras);
+    const options = {onProgress, alternativeCount:2, originHeading:input.originHeading};
+    const elements = readNetwork(origin, destination);
+    let updated;
+    if (elements) {
+      try {
+        updated = routeOnLocalRoads(elements, cameras, origin, destination, {...options, snapLimitMeters:240});
+        const alternatives = verifiedRoutes(updated, review);
+        if (alternatives.length) return {...alternatives[0], alternatives, source:'updated'};
+      } catch (_) { /* A bad local update must not disable bundled planning. */ }
+    }
+    const result = await routeFromTileFiles(cameras,origin,destination,{...options,fetchTile});
+    const alternatives = verifiedRoutes(result, review);
+    if (alternatives.length) return {...alternatives[0], alternatives, source:'bundled'};
+    const failure = result.reason === 'OUTSIDE_LOCAL_COVERAGE' && updated ? updated : result;
+    if (failure.reason === 'ENDPOINT_NOT_ON_ROAD') {
+      const message = ['origin','destination'].filter(key => failure[key+'NeedsRoad']).map(key => {
+        const gap = failure[key+'GapMeters'];
+        return (key === 'origin' ? '起点' : '终点') + (Number.isFinite(gap)
+          ? '距可接入道路约' + Math.round(gap) + '米' : '附近缺少可接入道路');
+      }).join('，');
+      throw Object.assign(Error(message + '，请选择临街地点或停车场入口。'), {
+        code:failure.reason, originNeedsRoad:failure.originNeedsRoad, destinationNeedsRoad:failure.destinationNeedsRoad,
+      });
+    }
+    if (failure.reason === 'OUTSIDE_LOCAL_COVERAGE') throw Error('路网未覆盖全程，可在设置中更新起终点周边路网。');
+    throw Error('未找到通过点位复核的路线，请调整道路入口。');
   } finally {await Promise.allSettled([...pendingTiles]);planning=false;}
 }
 module.exports={planRoute};

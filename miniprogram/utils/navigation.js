@@ -20,6 +20,29 @@ function usableFix(fix, now = Date.now()) {
     && time >= now - maxFixAge && time <= now + 5000;
 }
 
+function withMotion(fix, previous) {
+  const timestamp = fix.timestamp ?? Date.now();
+  const course = fix.heading ?? fix.course;
+  const canInfer = previous && timestamp > previous.timestamp && timestamp - previous.timestamp <= 6000
+    && fix.accuracy > 0 && fix.accuracy <= 20 && previous.accuracy > 0 && previous.accuracy <= 20
+    && meters(fix, previous) >= Math.max(12, fix.accuracy + previous.accuracy);
+  const heading = Number.isFinite(course) && course >= 0 && course < 360 ? course
+    : canInfer ? (360 + Math.atan2(
+      (fix.longitude - previous.longitude) * Math.cos(fix.latitude * Math.PI / 180),
+      fix.latitude - previous.latitude,
+    ) * 180 / Math.PI) % 360 : undefined;
+  return {...fix, timestamp, heading};
+}
+
+function planningHeading(fix) {
+  if (!usableFix(fix) || !Number.isFinite(fix.accuracy) || fix.accuracy > 30
+      || !Number.isFinite(fix.speed) || fix.speed < 1.39) return undefined;
+  const precision = fix.headingAccuracy ?? fix.courseAccuracy;
+  if (precision != null && (!Number.isFinite(precision) || precision < 0 || precision > 30)) return undefined;
+  const heading = fix.heading ?? fix.course;
+  return Number.isFinite(heading) && heading >= 0 && heading < 360 ? heading : undefined;
+}
+
 function destinationNotice(route) {
   return route.destinationGapMeters >= 80
     ? '已到达驾车终点，距目的地约 ' + Math.round(route.destinationGapMeters) + ' 米，请确认入口。'
@@ -75,12 +98,51 @@ function createRouteCues(route, length) {
     }
   }
   turns.sort((a, b) => a.distance - b.distance);
+  const junctions = [...(route.junctions || [])].sort((a, b) => a.distance - b.distance);
+  const signals = [...(route.trafficSignals || [])].sort((a, b) => a - b);
+  const junctionManeuvers = junctions.flatMap(junction => {
+    const guidance = junction.connection?.direction || junction.fork;
+    const direction = guidance || junction.branches?.find(branch => branch.selected)?.direction;
+    if (!direction || direction === '直行') return [];
+    const nearby = route.turns.filter(turn => Math.abs(turn.distance - junction.distance) <= 22);
+    if ((!guidance && nearby.some(turn => turn.direction === direction))
+        || (direction === '分岔直行' && nearby.some(turn => ['左转', '右转', '掉头'].includes(turn.direction)))
+        || nearby.some(turn => turn.roadTransition)) return [];
+    return [{distance:junction.distance, direction, roadName:junction.connection?.roadName || '', guidance}];
+  });
+  const visualTurns = route.turns.filter(turn => turn.direction !== '直行' &&
+    (turn.roadTransition || !junctionManeuvers.some(junction =>
+      junction.guidance && junction.guidance !== '分岔直行' && Math.abs(turn.distance - junction.distance) <= 22)))
+    .concat(junctionManeuvers).sort((a, b) => a.distance - b.distance);
   const announced = new Set(), executed = new Set();
   return (progress, speed = 0, fixAge = 0) => {
-    const turn = turns.find(item => item.distance > progress && item.distance - progress <= 250);
-    if (!turn) return {text:`沿路线行驶，剩余约${Math.round(Math.max(0, length - progress))}米`};
+    const turn = turns.find(item => item.distance > progress && (item.guidance || item.direction) !== '直行');
+    const next = visualTurns.find(item => item.distance > progress);
+    const junction = junctions.find(item => item.distance - progress >= 5 && item.distance - progress <= 250
+      && (item.lanes?.length || item.branches?.length >= 3 || item.connection || item.fork
+        || item.branches?.some(branch => branch.selected && branch.direction !== '直行')));
+    const signal = signals.find(distance => distance - progress >= 5 && distance - progress <= 250);
+    const lanes = junction?.lanes || [];
+    const laneText = lanes.map((lane, index) =>
+      `${index + 1}.${lane.directions.join('/') || '方向未知'}${lane.selected ? '（推荐）' : ''}`).join(' · ');
+    const junctionDirection = junction?.connection?.direction || junction?.fork;
+    const maneuver = next ? {
+      direction:next.direction, road:next.roadName || '', meters:Math.ceil(next.distance - progress),
+      instruction:next.roadTransition && next.direction !== `驶入${next.roadTransition}`
+        ? `${next.direction}，驶入${next.roadTransition}` : next.direction,
+    } : null;
+    const guidance = {
+      maneuver,
+      lanes, laneText, signalMeters:signal === undefined ? 0 : Math.ceil(signal - progress),
+      branches:lanes.length ? [] : (junction?.branches || []).map(branch => ({
+        ...branch, direction:branch.selected && junctionDirection ? junctionDirection : branch.direction,
+      })),
+    };
+    if (!turn) return {...guidance, text:`沿路线行驶，剩余约${Math.round(Math.max(0, length - progress))}米`};
 
     const direction = turn.guidance || turn.direction;
+    const instruction = turn.roadTransition && direction !== `驶入${turn.roadTransition}`
+      ? `${direction}，驶入${turn.roadTransition}` : direction;
     const type = maneuverAudio[direction];
     const remaining = turn.distance - progress - speed * fixAge;
     const executionDistance = Math.min(65, Math.max(12, speed * 3));
@@ -96,11 +158,9 @@ function createRouteCues(route, length) {
         audio = type;
       }
     }
-    const laneText = turn.lanes?.map((lane, index) =>
-      `${index + 1}.${lane.directions.join('/') || '方向未知'}${lane.selected ? '（推荐）' : ''}`).join(' · ');
     return {
-      text:`前方约${Math.round(turn.distance-progress)}米${turn.guidance || turn.direction} ${turn.roadName || ''}`.trim(),
-      audio, laneText, lanes:turn.lanes || [],
+      ...guidance,
+      text:`前方约${Math.round(turn.distance-progress)}米${instruction} ${turn.roadName || ''}`.trim(), audio,
     };
   };
 }
@@ -171,4 +231,4 @@ function createNavigation(route) {
       position:replay?.pointAt(progress), bearing:replay?.viewBearingAt(progress)};
   };
 }
-module.exports={createNavigation, createSimulation, usableFix, meters, maxFixAge};
+module.exports={createNavigation, createSimulation, usableFix, withMotion, planningHeading, meters, maxFixAge};

@@ -8,7 +8,7 @@ function placeFromTencent(place, fallbackName = '') {
   if (!name || !Number.isFinite(latitude) || Math.abs(latitude) > 85
       || !Number.isFinite(longitude) || Math.abs(longitude) > 180) return null;
   return {
-    id:place.id, name, latitude, longitude,
+    id:place.id, city:place.city, district:place.district, name, latitude, longitude,
     address:place.address || place.title || '',
     kind:'腾讯地点',
   };
@@ -29,9 +29,10 @@ export function createPlacesHandler(key, fetchTencent = fetch) {
       return reply(400, {error:'Invalid search request'});
     }
     const suggestion = operation === 'suggest';
+    const limit = url.searchParams.get('exact') === '1' ? 20 : 8;
     const target = new URL(suggestion ? '/ws/place/v1/suggestion' : '/ws/geocoder/v1/', 'https://apis.map.qq.com');
     target.search = new URLSearchParams(suggestion
-      ? {key, keyword, page_index:'1', page_size:'8'}
+      ? {key, keyword, page_index:'1', page_size:String(limit)}
       : {key, address:keyword, policy:'1'});
     try {
       const result = await fetchTencent(target, {signal:AbortSignal.timeout(5000)});
@@ -42,7 +43,7 @@ export function createPlacesHandler(key, fetchTencent = fetch) {
       const matches = suggestion ? data.data : [data.result];
       const places = Array.isArray(matches)
         ? matches.filter(Boolean).map(place => placeFromTencent(place, suggestion ? '' : keyword)).filter(Boolean) : [];
-      return reply(200, {places:places.slice(0, 8)});
+      return reply(200, {places:places.slice(0, limit)});
     } catch (_) {
       return reply(502, {error:'Place service unavailable'});
     }

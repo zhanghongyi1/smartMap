@@ -1,0 +1,52 @@
+<view wx:if="{{hasRoute && !sheet}}" class="bottom preview-bottom">
+  <view class="card">
+    <view wx:if="{{!navigating}}" class="summary">
+      <text>{{origin}} → {{destination}}</text>
+      <button data-sheet="details" bindtap="openSheet">路线详情</button>
+    </view>
+    <view wx:if="{{!navigating}}" class="choices">
+      <button wx:for="{{routeOptions}}" wx:key="*this" class="choice {{index === selectedRoute ? 'selected' : ''}}"
+        disabled="{{busy || starting}}" data-index="{{index}}" bindtap="selectRoute">
+        <view class="choice-title">
+          <image class="ui-icon" src="/assets/ui-{{index === selectedRoute ? 'selected' : 'unselected'}}.png" mode="aspectFit" />
+          <text>{{fromFavorite ? '常用路线' : index === 0 ? '推荐路线' : '方案 ' + (index + 1)}}</text>
+        </view>
+        <text>{{item}}</text>
+      </button>
+    </view>
+    <view wx:if="{{!navigating && (starting || navigationFeedback)}}" class="guidance" aria-live="polite">{{status}}</view>
+    <view wx:elif="{{!navigating}}" class="verified">已通过避让复核</view>
+    <view wx:if="{{destinationGap && !navigating}}" class="guidance">驾车终点距目的地约 {{destinationGap}} 米</view>
+    <view wx:if="{{replanError}}" class="address-error" aria-live="polite">{{replanError}}</view>
+    <view wx:if="{{navigating}}" class="trip">
+      <view>
+        <text>{{trip ? trip.distance + (trip.minutes ? ' · ' + trip.minutes + ' 分' : '') : '等待行程进度'}}</text>
+        <text wx:if="{{trip.eta}}">预计 {{trip.eta}} 到达</text>
+        <text wx:if="{{currentRoad}}">{{currentRoad}}</text>
+      </view>
+      <view class="trip-speed">{{speedLabel}} <text>km/h</text></view>
+    </view>
+    <progress wx:if="{{navigating}}" percent="{{trip.percent || 0}}" stroke-width="4" activeColor="#1456ad" aria-label="路线进度" />
+    <view class="actions">
+      <block wx:if="{{!navigating && !starting}}">
+        <button class="primary" bindtap="start"><image class="ui-icon " src="/assets/ui-navigate.png" mode="aspectFit" /><text>开始导航</text></button>
+        <button class="simulate" bindtap="startSimulation"><image class="ui-icon " src="/assets/ui-play.png" mode="aspectFit" /><text>模拟开车</text></button>
+      </block>
+      <button wx:else class="primary" bindtap="stopNavigation">退出导航</button>
+      <button wx:if="{{(navigating || starting) && !following}}" class="resume" bindtap="resumeFollowing">
+        <image class="ui-icon" src="/assets/ui-locate.png" mode="aspectFit" /><text>继续导航</text>
+      </button>
+      <button wx:if="{{!navigating && !starting && overview}}" class="fit" aria-label="司机视角" bindtap="showDriverPreview"><image class="ui-icon" src="/assets/ui-navigate.png" mode="aspectFit" /></button>
+      <button wx:else class="fit" aria-label="全程概览" bindtap="fitRoute"><image class="ui-icon" src="/assets/ui-overview.png" mode="aspectFit" /></button>
+    </view>
+    <view wx:if="{{navigating}}" class="actions navigation-actions">
+      <button wx:if="{{mode === 'simulation'}}" bindtap="toggleSimulation" disabled="{{replanning}}">
+        {{simulationRunning ? '暂停模拟' : arrived ? '再开一遍' : '继续模拟'}}
+      </button>
+      <button wx:if="{{canReturn}}" bindtap="returnToOrigin" disabled="{{replanning}}">{{returnWaiting ? '取消等待定位返航' : '一键返航'}}</button>
+      <button wx:if="{{offRoute && !outsideFence}}" bindtap="rerouteFromFix" disabled="{{replanning}}">重新规划</button>
+      <button data-sheet="options" bindtap="openSheet">导航设置</button>
+      <button data-sheet="details" bindtap="openSheet">路线详情</button>
+    </view>
+  </view>
+</view>

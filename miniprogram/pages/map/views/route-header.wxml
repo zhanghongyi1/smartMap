@@ -1,0 +1,7 @@
+<view wx:if="{{hasRoute && !navigating}}" class="header" style="padding-top:{{controlsTop}}px">
+  <view class="bar" style="height:{{headerHeight}}px">
+    <button class="pill back" bindtap="backToPlanning">返回</button>
+    <text class="bar-title">路线预览</text>
+    <button class="pill header-more" aria-label="路线选项" data-sheet="options" bindtap="openSheet"><image class="ui-icon " src="/assets/ui-more.png" mode="aspectFit" /></button>
+  </view>
+</view>

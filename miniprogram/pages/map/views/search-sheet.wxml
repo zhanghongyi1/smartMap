@@ -1,0 +1,37 @@
+<import src="./place-result.wxml" />
+<view class="search">
+  <icon type="search" size="18" />
+  <input value="{{query}}" focus="{{focusSearch}}" placeholder="{{sheet === 'destination' ? '搜索目的地' : '搜索起点'}}"
+    confirm-type="search" bindinput="input" bindconfirm="searchEndpoint" />
+  <button wx:if="{{query}}" class="search-clear" aria-label="清空搜索" bindtap="clearSearchInput">×</button>
+  <button class="search-submit" disabled="{{!hasSearchQuery}}" bindtap="searchEndpoint">搜索</button>
+</view>
+<scroll-view class="sheet-body" scroll-y bindscrolltolower="loadMorePlaces">
+  <view wx:if="{{hasSearchQuery}}" class="group search-group">
+    <view class="group-title">搜索结果</view>
+    <view wx:if="{{searchHint}}" class="search-message" aria-live="polite">
+      <text>{{searchHint}}</text>
+      <text wx:if="{{!searchLoading && !coordinateQuery}}" class="search-help">可补充区县、道路门牌，或搜索附近的入口、停车场。</text>
+    </view>
+    <block wx:for="{{suggestions}}" wx:key="id">
+      <template is="placeResult" data="{{item, rowIndex:index, field:sheet}}" />
+    </block>
+    <block wx:if="{{searchLoading || !suggestions.length}}">
+      <block wx:for="{{recentMatches}}" wx:key="key">
+        <template is="placeResult" data="{{item, field:sheet, fromHistory:true, matched:true}}" />
+      </block>
+    </block>
+    <button wx:if="{{!searchLoading}}" class="search-footer" bindtap="useTypedAddress">使用输入地址</button>
+  </view>
+  <view wx:elif="{{sheet === 'destination'}}" class="group search-group">
+    <view class="group-title">最近目的地</view>
+    <view wx:if="{{storageStatus}}" class="empty">{{storageStatus}}</view>
+    <block wx:for="{{recent}}" wx:key="key">
+      <template is="placeResult" data="{{item, field:sheet, fromHistory:true}}" />
+    </block>
+    <view wx:if="{{!recent.length}}" class="empty">暂无最近目的地</view>
+    <button wx:else class="search-footer clear-history" bindtap="clearRecent">清空最近目的地</button>
+  </view>
+  <view wx:if="{{localResults}}" class="empty">本地地点 © OpenStreetMap 贡献者 · ODbL 1.0</view>
+  <button wx:if="{{sheet === 'origin'}}" class="secondary" bindtap="locate">使用当前位置</button>
+</scroll-view>

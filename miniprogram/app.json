@@ -15,8 +15,7 @@
   "requiredPrivateInfos": [
     "getLocation",
     "startLocationUpdate",
-    "onLocationChange",
-    "chooseLocation"
+    "onLocationChange"
   ],
   "style": "v2",
   "subPackages": [

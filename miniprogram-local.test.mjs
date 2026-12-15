@@ -24,7 +24,7 @@ let failedOnce=false;
 const fs={
  mkdir(o){o.success({});},
  writeFile(o){
-  assert.match(o.filePath, /^\/fake\/smartmap-tile-\d+-\d+\/tile\.zip$/);
+  if (o.filePath !== '/fake/smartmap-place-index/places.zip') assert.match(o.filePath, /^\/fake\/smartmap-tile-\d+-\d+\/tile\.zip$/);
   assert.equal(o.encoding, 'base64');
   written.set(o.filePath, Buffer.from(o.data, 'base64'));
   o.success({});
@@ -42,7 +42,7 @@ const fs={
    if (o.encoding === 'utf8') o.success({data:data.toString()});
    else o.success({data:data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)});
  },
- rmdir(o){extracted.delete(o.dirPath);written.delete(o.dirPath + '/tile.zip');o.success({});}
+ rmdir(o){extracted.delete(o.dirPath);written.delete(o.dirPath + '/tile.zip');written.delete(o.dirPath + '/places.zip');o.success({});}
 };
 global.wx = {
   env: {USER_DATA_PATH: '/fake'},
@@ -70,7 +70,20 @@ const {planRoute} = require('./miniprogram/utils/local-planner');
 const input={origin:'116.272825,40.047479',destination:'116.347597,40.073371'};
 test('in-app planner retries failed subpackage then solves real branch route locally',async()=>{
  await assert.rejects(planRoute(input),/路网分包加载失败/);
+ // A valid local snapshot with no connected route must fall back to the bundled tiles.
+ fs.readFileSync = () => JSON.stringify({bounds:[116.25,40.02,116.37,40.1],elements:[
+   {type:'node',id:1,lat:40.05,lon:116.3},{type:'node',id:2,lat:40.05,lon:116.31},
+   {type:'way',id:3,nodes:[1,2],tags:{highway:'primary'}},
+ ]});
  const route=await planRoute(input);
+ delete fs.readFileSync;
+ assert.equal(route.source,'bundled');
+ assert.equal(route.alternatives.length,2);
+ for (const option of route.alternatives) {
+   assert.equal(option.roadLaneCounts.length,option.coordinates.length);
+   assert(option.roadSections.length > 0);
+   assert(option.reviewPoints.every(point => !point.matched));
+ }
  assert(route.coordinates.length>100);assert(route.distanceMeters>10000 && route.distanceMeters<15000);assert(route.turns.length>0);
  assert.equal(extracted.size,0);
  assert.equal(written.size,0);
@@ -95,4 +108,21 @@ test('all data tiles bundled and each package stays below 2 MiB, total below the
    const source = JSON.parse(gunzipSync(readFileSync(new URL(`./local-road-tiles/${key}.json.gz`, import.meta.url))));
    assert.deepEqual(decodeRoadTile(files.get(`${key}.bin`), files.get(`${key}.json`).toString()), source.elements);
  }
+});
+
+test('bundled POI search includes stations, residential areas, business parks and later pages',async()=>{
+ const url = new URL('utils/place-search.js',root);
+ const loader = createRequire(url);
+ loader.async = async path => loader(path);
+ const module = {exports:{}};
+ runInNewContext(readFileSync(url,'utf8'),{require:loader,module,wx:global.wx});
+ const search = module.exports.searchPlaces;
+ const station = await search('北京南站');
+ assert.equal(station[0].name,'北京南站');
+ assert.equal(station[0].kind,'车站');
+ assert((await search('龙跃苑2区')).some(p=>p.kind==='住宅区'));
+ assert((await search('腾讯')).some(p=>p.name==='腾讯园区'));
+ assert((await search('医院')).length > 20);
+ assert.equal(extracted.size,0);
+ assert.equal(written.size,0);
 });

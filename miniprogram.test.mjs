@@ -73,12 +73,21 @@ test('simulation pauses, resumes, arrives and replays without requesting locatio
   let tick;
   let cleared = false;
   let clock = 0;
+  let confirmOffset, confirmCenter;
+  let center;
+  const patches = [];
   const played = [], offsets = [];
   const pagePath = require.resolve('./miniprogram/pages/map/index.js');
   delete require.cache[pagePath];
   global.Page = definition => {page = definition;};
   global.wx = new Proxy({
-    createMapContext() {return {setCenterOffset({offset}) {offsets.push(offset);}};},
+    createMapContext() {
+      return {
+        setCenterOffset({offset, success}) {offsets.push(offset); confirmOffset = success;},
+        moveToLocation({complete, ...position}) {center = position; confirmCenter = complete;},
+      };
+    },
+    createSelectorQuery() {},
   }, {
     get(target, name) {
       if (name in target) return target[name];
@@ -93,20 +102,33 @@ test('simulation pauses, resumes, arrives and replays without requesting locatio
   t.mock.method(global, 'clearInterval', timer => {if (timer === 23) cleared = true;});
   require(pagePath);
   const start = {latitude:40, longitude:116};
-  const end = {latitude:40.003, longitude:116};
+  const end = {latitude:40, longitude:116.004};
   page.visible = true;
   page.route = {coordinates:[start, end], turns:[{distance:150, direction:'左转'}]};
   page.routeMarkers = [];
-  page.setData = (data, callback) => {Object.assign(page.data, data); callback?.();};
+  page.setData = (data, callback) => {patches.push(data); Object.assign(page.data, data); callback?.();};
   page.speak = name => played.push(name);
 
   page.startSimulation();
   assert.equal(page.data.mode, 'simulation');
   assert.deepEqual(offsets, [[0.5, 0.72]]);
-  assert.equal(page.data.markers[0].latitude, start.latitude);
+  assert.equal(page.data.vehicleAnchor, 72);
+  assert.equal(page.data.latitude, start.latitude);
+  assert.equal(page.data.mapRotation, 270);
+  assert.equal(page.data.zoom, 17.5);
+  assert.equal(page.data.showVehicleOverlay, true);
+  assert.deepEqual(page.data.markers, []);
+  assert.equal(patches[0].mode, 'simulation');
+  assert.equal(patches[0].driverView, true);
+  assert.equal(patches[0].mapRotation, 270);
+  assert.equal(tick, undefined);
+  confirmOffset();
+  assert.deepEqual(center, start);
+  assert.equal(tick, undefined);
+  confirmCenter();
   clock = 1100;
   tick();
-  assert(page.data.markers[0].latitude > start.latitude);
+  assert(page.data.longitude > start.longitude);
   assert.match(page.data.status, /模拟导航.*左转/);
   const pausedPoint = page.data.latitude;
   page.toggleSimulation();
@@ -120,7 +142,7 @@ test('simulation pauses, resumes, arrives and replays without requesting locatio
   tick();
   clock = 14000;
   tick();
-  assert.equal(page.data.latitude, end.latitude);
+  assert.equal(page.data.longitude, end.longitude);
   assert.equal(page.data.navigating, true);
   assert.equal(page.data.arrived, true);
   assert.equal(page.data.trip.percent, 100);
@@ -158,7 +180,8 @@ test('live navigation authorizes before GPS, suspends on hide and resumes in for
   assert.deepEqual(calls, ['privacy', 'scope.userLocation', 'gcj02']);
   assert.equal(page.data.mode, 'live');
   onFix({...start, accuracy:10});
-  assert.equal(page.data.markers[0].latitude, start.latitude);
+  assert.equal(page.data.latitude, start.latitude);
+  assert.equal(page.data.showVehicleOverlay, true);
   page.onHide();
   assert.deepEqual(calls.slice(-2), ['unsubscribe', 'stop']);
   assert.equal(page.data.navigating, true);
@@ -166,6 +189,58 @@ test('live navigation authorizes before GPS, suspends on hide and resumes in for
   assert.equal(calls.at(-1), 'gcj02');
   assert.equal(page.data.following, true);
   page.stop();
+});
+
+test('the first live fix enters the driver view with a single camera update even before GPS startup completes', async () => {
+  const pagePath = require.resolve('./miniprogram/pages/map/index.js');
+  delete require.cache[pagePath];
+  let page, listener, finishOffset;
+  const moves = [], cameraUpdates = [];
+  const position = {latitude:40, longitude:116};
+  global.Page = definition => {page = definition;};
+  global.wx = {
+    createInnerAudioContext:() => ({onError() {}, stop() {}, play() {}}),
+    requirePrivacyAuthorize:options => options.success(),
+    getSetting:options => options.success({authSetting:{}}),
+    authorize:options => options.success(),
+    onLocationChange:callback => {listener = callback;},
+    offLocationChange() {},
+    stopLocationUpdate() {},
+    startLocationUpdate(options) {
+      listener({...position, accuracy:8});
+      assert.equal(page.data.driverView, false);
+      options.success();
+    },
+    createMapContext() {
+      return {
+        setCenterOffset(options) {finishOffset = options.success;},
+        moveToLocation(coordinates) {moves.push(coordinates);},
+      };
+    },
+  };
+  require(pagePath);
+  page.setData = (patch, complete) => {
+    if (patch.driverView) cameraUpdates.push(patch);
+    Object.assign(page.data, patch);
+    complete?.();
+  };
+  page.onLoad();
+  page.route = {coordinates:[position, {...position, longitude:116.005}], turns:[]};
+  page.routeMarkers = [];
+  await page.start();
+  assert.equal(cameraUpdates.length, 1);
+  const firstCamera = cameraUpdates[0];
+  assert.equal(firstCamera.latitude, position.latitude);
+  assert.equal(firstCamera.longitude, position.longitude);
+  assert.equal(firstCamera.zoom, 17.5);
+  assert.equal(firstCamera.mapRotation, 270);
+  assert.equal(firstCamera.showVehicleOverlay, true);
+  assert.deepEqual(moves, []);
+  finishOffset();
+  assert.deepEqual(moves, [position]);
+  page.stop();
+  assert.equal(page.data.driverView, false);
+  assert.equal(page.data.zoom, 16);
 });
 
 test('route overview and map gestures pause following while live fixes keep updating navigation', async () => {
@@ -228,11 +303,10 @@ test('route overview and map gestures pause following while live fixes keep upda
   assert.equal(page.data.latitude, 40.047479);
   page.resumeFollowing();
   assert.deepEqual(recenters, [start]);
-  assert.equal(page.data.zoom, 17);
+  assert.equal(page.data.zoom, 17.5);
   assert.equal(page.data.mapRotation, 270);
-  assert.equal(page.data.markers[0].iconPath, '/assets/route-vehicle.png');
-  assert.equal(page.data.markers[0].rotate, 90);
-  assert.equal((page.data.mapRotation + page.data.markers[0].rotate) % 360, 0);
+  assert.equal(page.data.showVehicleOverlay, true);
+  assert.deepEqual(page.data.markers, []);
   page.onMapRegionChange({detail:{causedBy:'update'}});
   assert.equal(page.data.following, true);
   onFix({...next, accuracy:10, timestamp:now - 1000});
@@ -240,6 +314,7 @@ test('route overview and map gestures pause following while live fixes keep upda
 
   const rotationBeforeGesture = page.data.mapRotation;
   page.onMapRegionChange({detail:{causedBy:'gesture'}});
+  assert.equal(page.data.showVehicleOverlay, false);
   onFix({...later, accuracy:10, timestamp:now});
   assert.equal(page.data.following, false);
   assert.equal(page.data.longitude, next.longitude);
@@ -261,14 +336,14 @@ test('route overview and map gestures pause following while live fixes keep upda
   assert.equal(page.data.following, false);
 });
 
-test('navigation filters low-speed camera jitter and updates only the moving marker', () => {
+test('navigation filters low-speed jitter and keeps the following arrow independent of map rotation', () => {
   let page;
   const pagePath = require.resolve('./miniprogram/pages/map/index.js');
   delete require.cache[pagePath];
   global.Page = definition => {page = definition;};
   require(pagePath);
   let patch;
-  page.routeMarkers = [{id:1, latitude:40, longitude:116}];
+  page.routeMarkers = [{id:1, latitude:40, longitude:116}, {id:1000, distance:100, latitude:40, longitude:116.001}];
   page.data = {...page.data, mode:'live', navigating:true, following:true};
   page.setData = data => {
     patch = data;
@@ -287,7 +362,10 @@ test('navigation filters low-speed camera jitter and updates only the moving mar
   };
   update(position, 90, 0);
   assert.equal(page.data.mapRotation, 270);
-  assert.equal(page.data.markers[1].rotate, 90);
+  assert.equal(page.data.showVehicleOverlay, true);
+  assert.equal(page.data.markers.length, 1);
+  assert.equal(page.data.markers[0].id, 1000);
+  assert.equal(page.data.markers[0].rotate, 90);
 
   update({...position, longitude:116.00002}, 97, 2);
   assert.equal(Object.hasOwn(patch, 'longitude'), false);
@@ -297,9 +375,10 @@ test('navigation filters low-speed camera jitter and updates only the moving mar
   update({...position, longitude:116.00009}, 35, 8);
   assert.equal(page.data.longitude, 116.00009);
   assert.equal(Object.hasOwn(patch, 'markers'), false);
-  assert.equal(patch['markers[1]'].longitude, 116.00009);
-  assert(page.data.markers[1].rotate > 35 && page.data.markers[1].rotate < 90);
-  assert.equal((page.data.mapRotation + page.data.markers[1].rotate) % 360, 0);
+  assert.equal(Object.hasOwn(patch, 'markers[1]'), false);
+  assert.equal(patch['markers[0].rotate'], 360 - page.data.mapRotation);
+  assert.equal(page.data.mapRotation, 325);
+  assert.equal(page.data.showVehicleOverlay, true);
 });
 
 test('return planning uses the original departure and discards a result after exiting navigation', async t => {
@@ -384,46 +463,24 @@ test('simulation shows the recommended lane for a right-turn connector', () => {
   const frame = createSimulation(route)(0);
   assert.match(frame.text, /走右转专用道.*测试路/);
   assert.equal(frame.laneText, '1.直行 · 2.右转（推荐）');
+  assert.deepEqual(frame.maneuver, {direction:'走右转专用道', instruction:'走右转专用道', road:'测试路', meters:80});
 });
 
-test('map address search keeps the detailed address and preserves search on cancellation', async () => {
-  let page;
-  const pagePath = require.resolve('./miniprogram/pages/map/index.js');
-  delete require.cache[pagePath];
-  global.Page = definition => {page = definition;};
-  const place = {name:'测试入口', address:'北京市海淀区测试路12号', longitude:116.3, latitude:40};
-  let cancel = true;
-  global.wx = {
-    requirePrivacyAuthorize(options) {options.success();},
-    getSetting(options) {options.success({authSetting:{}});},
-    authorize(options) {options.success();},
-    chooseLocation(options) {
-      if (cancel) options.fail({errMsg:'chooseLocation:fail cancel'});
-      else options.success(place);
-    },
-    setStorageSync() {},
+test('top guidance shows a distant maneuver and independent nearby signal and junction', () => {
+  const {createSimulation} = require('./miniprogram/utils/navigation.js');
+  const route = {
+    coordinates:[{longitude:116, latitude:40}, {longitude:116, latitude:40.03}],
+    turns:[{distance:1200, direction:'左转', roadName:'测试路', roadTransition:'辅路'}],
+    trafficSignals:[90],
+    junctions:[{distance:110, branches:[
+      {direction:'左转', selected:false}, {direction:'直行', selected:true}, {direction:'右转', selected:false},
+    ]}],
   };
-  require(pagePath);
-  page.visible = true;
-  page.data.sheet = 'destination';
-  page.data.query = '测试路12号';
-  page.setData = (patch, done) => {Object.assign(page.data, patch); done?.();};
-  let plans = 0;
-  page.plan = () => {plans++;};
-  const event = {currentTarget:{dataset:{field:'destination'}}};
-
-  await page.choosePlaceFromSearch(event);
-  assert.equal(page.data.sheet, 'destination');
-  assert.equal(page.data.query, '测试路12号');
-  assert.equal(plans, 0);
-
-  cancel = false;
-  await page.choosePlaceFromSearch(event);
-  assert.equal(page.data.sheet, '');
-  assert.deepEqual(page.selectedEndpoints.destination, place);
-  assert.equal(plans, 0);
-  page.rememberDestination(page.selectedEndpoints.destination);
-  assert.equal(page.data.recent[0].address, place.address);
+  const frame = createSimulation(route)(0);
+  assert.deepEqual(frame.maneuver, {direction:'左转', instruction:'左转，驶入辅路', road:'测试路', meters:1200});
+  assert.equal(frame.signalMeters, 90);
+  assert.equal(frame.branches.find(branch => branch.selected).direction, '直行');
+  assert.equal(frame.audio, undefined);
 });
 
 test('destination searches reopen with their address and distinguish selection from planning', async () => {
@@ -461,13 +518,57 @@ test('destination searches reopen with their address and distinguish selection f
 
   page.openSearch(event({field:'destination'}));
   page.input({detail:{value:'北京市丰台区某门牌'}});
-  page.useTypedAddress();
+  page.placeService = {resolve:async () => assert.fail('resolve only when planning')};
+  await page.useTypedAddress();
   assert.equal(page.data.destination, '北京市丰台区某门牌');
   assert.equal(page.selectedEndpoints.destination, null);
+  assert.equal(page.data.status, '已保留输入的目的地地址');
   assert.equal(plans, 1);
 });
 
-test('suggestions debounce, limit Tencent requests, deduplicate places and fall back to local results', async () => {
+test('search retries in place and accepts typed addresses without map or location access', async t => {
+  const previous = global.wx;
+  t.after(() => {global.wx = previous;});
+  const pagePath = require.resolve('./miniprogram/pages/map/index.js');
+  delete require.cache[pagePath];
+  let page, requests = 0;
+  global.Page = definition => {page = definition;};
+  global.wx = new Proxy({}, {get(_,name){assert.fail('unexpected wx.' + String(name));}});
+  require(pagePath);
+  page.visible = true;
+  page.setData = (patch, done) => {Object.assign(page.data, patch); done?.();};
+  page.searchSuggestions = async () => ({places:[], remoteFailed:++requests === 1});
+  page.openSearch({currentTarget:{dataset:{field:'destination', history:true}}});
+  await page.searchEndpoint({detail:{value:'测试路12号'}});
+  assert.equal(page.data.searchHint,'地点联想暂不可用');
+  await page.searchEndpoint();
+  assert.equal(requests,2);
+  assert.equal(page.data.searchHint,'未找到匹配地点');
+  assert.equal(page.data.sheet,'destination');
+  page.useTypedAddress();
+  assert.equal(page.data.sheet,'');
+  assert.equal(page.data.destination,'测试路12号');
+  assert.equal(page.selectedEndpoints.destination,null);
+  const config = JSON.parse(readFileSync(new URL('./miniprogram/app.json',import.meta.url)));
+  assert(!config.requiredPrivateInfos.includes('chooseLocation'));
+  for (const template of ['search-sheet','map-viewport','planner-panel']) {
+    const source = readFileSync(new URL('./miniprogram/pages/map/views/'+template+'.wxml',import.meta.url),'utf8');
+    assert.doesNotMatch(source,/pickSearchLocation|pickOnMap|选点/);
+  }
+});
+
+test('built-in destinations remain searchable when the road index package fails to load', async () => {
+  const url = new URL('./miniprogram/utils/place-search.js', import.meta.url);
+  const module = {exports:{}};
+  const localRequire = createRequire(url);
+  localRequire.async = async () => {throw Error('分包加载失败');};
+  runInThisContext('(function(require,module){' + readFileSync(url, 'utf8') + '\n})')(localRequire, module);
+  const results = await module.exports.searchPlaces('联想全球总部');
+  assert.equal(results[0].name, '联想全球总部');
+  await assert.rejects(module.exports.searchPlaces('未知门牌'), /道路索引加载失败/);
+});
+
+test('Tencent suggestions debounce, deduplicate results and keep provider failures distinct from empty results', async () => {
   const {createSuggestionSearch} = require('./miniprogram/utils/place-search.js');
   const requests = [];
   const local = [{id:'local', name:'本地入口', longitude:116.3, latitude:40.1}];
@@ -479,6 +580,7 @@ test('suggestions debounce, limit Tencent requests, deduplicate places and fall 
     remote:async query => {
       requests.push([query, clock]);
       if (query === '断线') throw Error('network');
+      if (query === '无结果') return [];
       return [
         {id:'a', name:'北京南站', address:'南站路', longitude:116.378, latitude:39.865},
         {id:'b', name:'重复坐标', longitude:116.378001, latitude:39.865},
@@ -491,8 +593,27 @@ test('suggestions debounce, limit Tencent requests, deduplicate places and fall 
   assert.deepEqual((await search('北京南站', () => true)).places.map(place => place.id), ['a', 'd']);
   await search('北京南站', () => true);
   assert.equal(await search('旧输入', () => false), null);
-  assert.deepEqual(await search('断线', () => true), {places:local, remoteFailed:true});
-  assert.deepEqual(requests, [['北京南站', 350], ['断线', 1150]]);
+  assert.deepEqual(await search('断线', () => true), {places:local, remoteFailed:true, local:true});
+  assert.deepEqual(await search('无结果', () => true), {places:local, remoteFailed:false, local:true});
+  assert.deepEqual(requests, [['北京南站', 350], ['断线', 1150], ['无结果', 1950]]);
+});
+
+test('mini program can call Tencent suggestions and geocoding directly with an AppID-restricted key', async () => {
+  const {createPlaceService} = require('./miniprogram/utils/place-service.js');
+  const requests = [];
+  global.wx = {request(options) {
+    requests.push(options);
+    const place = {title:'腾讯北京总部大楼', location:{lat:40.04, lng:116.27}};
+    const data = options.url.includes('suggestion') ? {status:0, data:[place]} : {status:0, result:place};
+    options.success({statusCode:200, data});
+  }};
+  const service = createPlaceService({miniProgramKey:'test-key'});
+  assert.equal((await service.suggest('腾讯'))[0].name, '腾讯北京总部大楼');
+  assert.equal((await service.resolve('北京腾讯总部')).longitude, 116.27);
+  assert.deepEqual(requests.map(({url, data}) => [url, data.keyword || data.address, data.region]), [
+    ['https://apis.map.qq.com/ws/place/v1/suggestion', '腾讯', undefined],
+    ['https://apis.map.qq.com/ws/geocoder/v1/', '北京腾讯总部', undefined],
+  ]);
 });
 
 test('Tencent Places proxy handles suggestions and address resolution without returning the provider key', async () => {
@@ -520,6 +641,99 @@ test('Tencent Places proxy handles suggestions and address resolution without re
   assert.equal(JSON.stringify(resolved).includes('test-server-key'), false);
   assert.equal((await request('/places?operation=unknown&keyword=北京南站')).status, 400);
   assert.equal(providerCalls.length, 2);
+});
+
+test('route preview faces the selected departure and can switch between driver view and overview', () => {
+  const pagePath = require.resolve('./miniprogram/pages/map/index.js');
+  delete require.cache[pagePath];
+  let page;
+  const offsets = [], fits = [], layouts = [];
+  global.Page = definition => {page = definition;};
+  global.wx = {
+    nextTick(callback) {callback();},
+    createMapContext() {
+      return {
+        setCenterOffset({offset}) {offsets.push(offset);},
+        includePoints({points}) {fits.push(points);},
+      };
+    },
+  };
+  require(pagePath);
+  page.setData = (patch, done) => {Object.assign(page.data, patch); done?.();};
+  page.getMapLayout = callback => layouts.push(callback);
+  const east = {latitude:40, longitude:116};
+  const north = {latitude:40, longitude:116.001};
+  const destination = {latitude:40.001, longitude:116.001};
+  const primary = {coordinates:[east, east, north, destination], turns:[], durationSeconds:30, distanceMeters:200};
+  const alternate = {...primary, coordinates:[north, destination]};
+  page.applyRoute({alternatives:[primary, alternate]}, '116,40', '116.001,40.001');
+  assert.equal(page.data.driverView, true);
+  assert.equal(page.data.navigating, false);
+  assert.equal(page.data.zoom, 17.5);
+  assert.equal(page.data.mapRotation, 270);
+  assert.equal(page.data.longitude, east.longitude);
+  assert.equal(page.data.showVehicleOverlay, true);
+  assert.equal(page.data.markers.some(marker => marker.id === 1), false);
+  assert.equal(page.data.markers.find(marker => marker.id === 2).rotate, 90);
+  page.onMapRegionChange({detail:{causedBy:'drag', rotate:270}});
+  assert.equal(page.data.showVehicleOverlay, false);
+  assert.equal(page.data.markers.find(marker => marker.id === 1).rotate, 90);
+  assert.equal(page.data.mapInstanceKey, 1);
+  assert.deepEqual(fits, []);
+
+  page.selectRoute({currentTarget:{dataset:{index:1}}});
+  layouts.shift()();
+  assert.deepEqual(offsets, []);
+  layouts.shift()();
+  assert.deepEqual(offsets, [[0.5, 0.72]]);
+  assert.equal(page.data.mapInstanceKey, 2);
+  assert.equal(page.data.mapRotation, 0);
+  assert.equal(page.data.longitude, north.longitude);
+
+  page.fitRoute();
+  layouts.shift()();
+  assert.equal(page.data.driverView, false);
+  assert.equal(page.data.overview, true);
+  assert.deepEqual(offsets.at(-1), [0.5, 0.5]);
+  assert.deepEqual(fits, [alternate.coordinates]);
+  assert.equal(page.data.showVehicleOverlay, false);
+  assert.equal(page.data.markers.find(marker => marker.id === 1).rotate ?? 0, 0);
+  page.showDriverPreview();
+  assert.equal(page.data.driverView, true);
+  assert.equal(page.data.overview, false);
+  assert.equal(page.data.mapInstanceKey, 3);
+  page.setData({sheet:'details'});
+  page.closeSheet();
+  layouts.shift()();
+  layouts.shift()();
+  assert.deepEqual(offsets.at(-1), [0.5, 0.72]);
+  page.backToPlanning();
+  assert.equal(page.data.driverView, false);
+  assert.equal(page.data.hasRoute, false);
+});
+
+test('full-screen navigation keeps the anchor clear of the footer and fits overview between the cards', () => {
+  const pagePath = require.resolve('./miniprogram/pages/map/index.js');
+  delete require.cache[pagePath];
+  let page;
+  const offsets = [], fits = [];
+  global.Page = definition => {page = definition;};
+  global.wx = {createMapContext() {
+    return {setCenterOffset({offset}) {offsets.push(offset);}, includePoints(options) {fits.push(options);}};
+  }};
+  require(pagePath);
+  page.data = {...page.data, navigating:true, following:true};
+  page.setData = (patch, done) => {Object.assign(page.data, patch); done?.();};
+  page.getMapLayout = callback => callback({top:0, bottom:650, height:650}, {bottom:185}, {top:455});
+  const route = {coordinates:[{latitude:40, longitude:116}, {latitude:40.01, longitude:116}]};
+  page.route = route;
+  page.setCameraOffset(true);
+  assert.equal(page.data.vehicleAnchor, 65);
+  assert.deepEqual(offsets[0], [0.5, 0.65]);
+  page.fitRoute();
+  assert.deepEqual(offsets[1], [0.5, 0.5]);
+  assert.deepEqual(fits[0], {points:route.coordinates, padding:[197,30,207,30]});
+  assert.equal(page.data.following, false);
 });
 
 test('top controls clear the native capsule and use the status bar fallback after resize', () => {
@@ -580,4 +794,256 @@ test('voice defaults on without autoplay and keeps the manual mute after reopeni
   assert.equal(reopened.data.voice, false);
   reopened.speak('start');
   assert.equal(plays, 1);
+});
+
+test('driver view aligns with each outgoing segment through short turns in simulation and live mode', () => {
+  const {createSimulation} = require('./miniprogram/utils/navigation');
+  const viewport = require('./miniprogram/pages/map/map-viewport');
+  const guidance = require('./miniprogram/pages/map/navigation/guidance');
+  const start = {longitude:116, latitude:40};
+  const east = {...start, longitude:116.0001};
+  const north = {...east, latitude:40.0001};
+  const west = {...north, longitude:115.9999};
+  const end = {...west, latitude:39.999};
+  const route = {coordinates:[start, start, east, north, west, end], turns:[]};
+  const simulate = createSimulation(route);
+  const navigate = createNavigation(route);
+  const now = Date.now();
+  for (const mode of ['simulation', 'live']) {
+    const page = {...viewport, ...guidance, route, routeMarkers:[],
+      data:{mode, following:true, navigating:true, hasRoute:true},
+      setData(patch) { Object.assign(this.data, patch); }};
+    for (const [ms, rotation] of [[0,270], [550,270], [670,0], [1500,90], [2700,180]]) {
+      const frame = simulate(ms, 1);
+      const fix = {...frame.position, timestamp:now - 3000 + ms, accuracy:5, speed:12};
+      const cue = mode === 'simulation' ? frame : navigate(fix);
+      page.updateNavigation(fix, cue);
+      assert.equal(page.data.mapRotation, rotation, mode + ' at ' + ms);
+      assert.equal(page.data.showVehicleOverlay, true);
+      assert.equal(page.data.driverView, true);
+      page.onMapRegionChange({detail:{causedBy:'scale'}});
+      assert.equal(page.data.following, true);
+    }
+  }
+});
+
+test('planning only uses recent accurate motion at driving speed', () => {
+  const {planningHeading} = require('./miniprogram/utils/navigation');
+  const fix = {longitude:116, latitude:40, speed:1.39, heading:0, accuracy:30, timestamp:Date.now()};
+  assert.equal(planningHeading(fix),0);
+  for (const invalid of [{speed:1.38},{speed:NaN},{accuracy:31},{accuracy:0},{heading:-1},{heading:360},
+    {headingAccuracy:31},{heading:NaN},{timestamp:Date.now()-20000}]) {
+    assert.equal(planningHeading({...fix,...invalid}),undefined);
+  }
+});
+
+test('live start keeps valid heading and retries only geocoded endpoints once', async t => {
+  const planner = require('./miniprogram/utils/local-planner');
+  const start = {longitude:116,latitude:40,accuracy:10,speed:8,heading:270};
+  const pin = {longitude:116.2,latitude:40};
+  const entrance = {longitude:116.21,latitude:40};
+  const requests = [];
+  const page = {
+    ...require('./miniprogram/pages/map/route-planning'),
+    data:{origin:'当前位置',destination:'停车场'}, visible:true, locatedOrigin:start,
+    selectedEndpoints:{origin:start},
+    async resolveEndpoints(){return [start,this.selectedEndpoints.destination || pin];},
+    placeService:{async findExact(name) { assert.equal(name,'停车场'); return entrance; }},
+    setData(patch){Object.assign(this.data,patch);}, clearSuggestions(){},stop(){},
+    rememberDestination(point){this.saved=point;}, applyRoute(route,a,b){this.used=[a,b];},error(e){this.failure=e;},
+  };
+  t.mock.method(planner,'planRoute',async input => {
+    requests.push(input);
+    if (input.destination === '116.2,40') throw Object.assign(Error('道路不可达'),{
+      code:'ENDPOINT_NOT_ON_ROAD', originNeedsRoad:true, destinationNeedsRoad:true,
+    });
+    return {coordinates:[start,entrance]};
+  });
+  await page.plan();
+  assert.equal(requests.length,2);
+  assert.deepEqual(requests.map(item=>item.originHeading),[270,270]);
+  assert.deepEqual(page.used,['116,40','116.21,40']);
+  assert.equal(page.saved,entrance);
+  assert.equal(page.tripDestination.longitude,116.21);
+  page.selectedEndpoints.destination = {...pin};
+  await page.plan();
+  assert.equal(requests.length,3);
+  assert.match(page.failure.message,/道路不可达/);
+});
+
+test('exact place correction rejects duplicate names at different coordinates', async () => {
+  const {createPlaceService} = require('./miniprogram/utils/place-service');
+  const entry = {title:'停车场', city:'北京市', location:{lng:116,lat:40}};
+  const data = [entry,entry,{...entry,title:'停车场北门'}];
+  global.wx = {request(o){assert.equal(o.data.page_size,20);o.success({statusCode:200,data:{status:0,data}});}};
+  const service = createPlaceService({miniProgramKey:'test'});
+  assert.equal((await service.findExact('北京市 停车场')).longitude,116);
+  data.push({...entry,location:{lng:116.01,lat:40}});
+  assert.equal(await service.findExact('停车场'),null);
+});
+
+test('independent review rejects malformed points and blocked alternatives and preserves lane changes', () => {
+  const {verifyCameras,verifiedRoutes} = require('./miniprogram/utils/route-validation');
+  const camera = {id:'p',name:'测试',longitude:116.001,latitude:40};
+  for (const data of [null,[],[null],[camera,camera],[{...camera,latitude:NaN}]]) assert.throws(()=>verifyCameras(data));
+  const candidate = latitude => ({blockers:[],durationSeconds:30,route:{
+    coordinates:[116,116.001,116.002].map(longitude=>({latitude,longitude})),
+    roadNames:['','路','路'],roadClasses:['unknown','unknown','unknown'],roadLaneCounts:[undefined,2,3],
+  }});
+  const alternatives = [candidate(40),null,{...candidate(40.1),blockers:[camera]},candidate(40.2)];
+  const routes = verifiedRoutes({alternatives},verifyCameras([camera]));
+  assert.equal(routes.length,1);
+  assert.equal(routes[0].coordinates[0].latitude,40.2);
+  assert.deepEqual(routes[0].roadSections.map(x=>[x.startIndex,x.endIndex,x.laneCount]),[[0,1,2],[1,2,3]]);
+});
+
+test('road updates validate before replacement, retry providers and plan from a local corridor', async () => {
+  const {roadBounds,updateRoads,readNetwork} = require('./miniprogram/utils/road-updates');
+  const {toGcj02} = require('./miniprogram/engine/local-road-router');
+  const {planRoute} = require('./miniprogram/utils/local-planner');
+  const nodes = [1,2,3].map(id=>({type:'node',id,lat:36,lon:110+id*.001}));
+  const elements = [...nodes,{type:'way',id:8,nodes:[1,2,3],tags:{highway:'primary',name:'测试路'}}];
+  const a=toGcj02(nodes[0]), b=toGcj02(nodes[2]), bounds=roadBounds(a,b);
+  assert.throws(()=>roadBounds(a,{...b,latitude:37}),/过大/);
+  const files = new Map();
+  const fs = {
+    writeFileSync(path,data){files.set(path,data);},
+    renameSync(from,to){files.set(to,files.get(from));files.delete(from);},
+    readFileSync(path){return files.get(path);},
+  };
+  let calls=0;
+  global.wx={env:{USER_DATA_PATH:'/fake'},getFileSystemManager:()=>fs,request(o){
+    calls++;
+    o.success({statusCode:200,data:JSON.stringify({elements:calls===2 ? elements : elements.slice(1)})});
+  }};
+  assert.equal(await updateRoads(bounds),1);
+  assert.equal(calls,2);
+  await assert.rejects(updateRoads(bounds),/数据不完整/);
+  assert.deepEqual(readNetwork(a,b),elements);
+  assert.equal(readNetwork(a,{...b,latitude:37}),null);
+  const text = p => p.longitude+','+p.latitude;
+  const result = await planRoute({origin:text(a),destination:text(b)});
+  assert.equal(result.source,'updated');
+  assert.equal(result.roadSections[0].name,'测试路');
+});
+
+test('live replanning drops unreliable bearings and uses a reliable inferred heading', async t => {
+  const {withMotion} = require('./miniprogram/utils/navigation');
+  const replan = require('./miniprogram/pages/map/navigation/replanning').replan;
+  const planner = require('./miniprogram/utils/local-planner');
+  const headings = [];
+  t.mock.method(planner,'planRoute',async input => {
+    headings.push(input.originHeading);
+    throw Error('测试终止');
+  });
+  const page = {data:{mode:'live',navigating:true},speak(){},setData(patch){Object.assign(this.data,patch);}};
+  const fix = {longitude:116,latitude:40,speed:10,accuracy:5,timestamp:Date.now()};
+  const previous = {...fix,longitude:115.9998,timestamp:fix.timestamp-2000};
+  const current = withMotion(fix,previous);
+  for (const point of [current,{...current,speed:1},{...current,accuracy:40},{...current,heading:360}]) {
+    await replan.call(page,point,{longitude:116.01,latitude:40});
+  }
+  assert.deepEqual(headings,[90,undefined,undefined,undefined]);
+});
+
+test('favorites reopen the selected alternative, replace by coordinate pair, and support legacy entries', async () => {
+  const files = new Map();
+  let index = [], failSave = false, replans = 0;
+  const fs = {
+    writeFileSync(path,data){files.set(path,data);},
+    readFileSync(path){return files.get(path);},
+    unlinkSync(path){files.delete(path);},
+  };
+  global.wx = {env:{USER_DATA_PATH:'/test'}, getFileSystemManager:()=>fs,
+    getStorageSync:()=>index, setStorageSync(key,value){if (failSave) throw Error('quota');index=value;},
+    showToast(){}, showModal(opts){opts.success({confirm:true});}, nextTick(callback){callback();}};
+  const page = {
+    ...require('./miniprogram/pages/map/route-planning'), ...require('./miniprogram/pages/map/favorites'),
+    data:{origin:'甲',destination:'乙'},setData(data){Object.assign(this.data,data);},
+    closeSheet(){},showDriverPreview(){},plan(){replans++;},
+  };
+  const route = latitude => ({
+    coordinates:[{longitude:110,latitude:36},{longitude:110.001,latitude},{longitude:110.002,latitude:36}],
+    roadNames:['','测试路','测试路'],roadClasses:['unknown','unknown','unknown'],roadLaneCounts:[null,2,3],
+    turns:[],junctions:[],trafficSignals:[],reviewPoints:[],durationSeconds:60,distanceMeters:280,
+  });
+  const alternatives = [route(36),route(36.001)];
+  page.applyRoute({alternatives},'110,36','110.002,36');
+  page.selectRoute({currentTarget:{dataset:{index:1}}});
+  page.saveFavorite();
+  assert.equal(index.length,1);
+  assert.equal(files.size,1);
+  assert.equal(index[0].route,undefined);
+  page.backToPlanning = () => page.resetRoute({});
+  page.backToPlanning();
+  page.initializeFavorites();
+  const event = {currentTarget:{dataset:{index:0}}};
+  page.selectFavorite(event);
+  assert.equal(replans,0);
+  assert.equal(page.routeAlternatives.length,1);
+  assert.deepEqual(page.route.coordinates,alternatives[1].coordinates);
+  assert.deepEqual(page.route.roadLaneCounts,[null,2,3]);
+  assert.equal(page.data.fromFavorite,true);
+  const firstFile = index[0].file;
+  page.lastEndpoints = ['110.000001,36','110.002,36'];
+  failSave = true;
+  page.saveFavorite();
+  assert.equal(index[0].file,firstFile);
+  assert.equal(files.size,1);
+  failSave = false;
+  page.saveFavorite();
+  assert.notEqual(index[0].file,firstFile);
+  assert.equal(index.length,1);
+  assert.equal(files.size,1);
+  await page.deleteFavorite({currentTarget:{dataset:{key:index[0].key}}});
+  assert.equal(index.length,0);
+  assert.equal(files.size,0);
+  index = [{origin:'旧起点',destination:'旧终点',coordinates:['110,36','110.002,36']}];
+  page.initializeFavorites();
+  page.selectFavorite(event);
+  assert.equal(replans,1);
+  assert.equal(page.data.destination,'旧终点');
+});
+
+test('recent destinations prioritize the latest successful coordinate and filter by name', async () => {
+  const page = {...require('./miniprogram/pages/map/search'),data:{recent:[],sheet:'destination'},
+    setData(patch){Object.assign(this.data,patch);}};
+  let saved;
+  global.wx = {setStorageSync(key,items){saved=items;},showModal(o){o.success({confirm:true});}};
+  for (let i=0;i<55;i++) {
+    page.data.destination = '车站'+i;
+    page.rememberDestination({latitude:40,longitude:116+i*.001,address:'机场'});
+  }
+  page.data.destination = '新车站';
+  page.rememberDestination({latitude:40,longitude:116.051001});
+  assert.equal(saved.length,50);
+  assert.equal(saved[0].name,'新车站');
+  assert(!saved.some(p=>p.name==='车站51'));
+  await page.showSuggestions('车站');
+  assert.equal(page.data.recentMatches.length,4);
+  await page.showSuggestions('机场');
+  assert.equal(page.data.recentMatches.length,0);
+  await page.clearRecent();
+  assert.deepEqual(saved,[]);
+});
+
+test('origin and destination can search local places and roads directly without a service key', async () => {
+  const url = new URL('./miniprogram/utils/place-search.js', import.meta.url);
+  const localRequire = createRequire(url);
+  localRequire.async = async path => localRequire(path);
+  const lib = {exports:{}};
+  runInThisContext('(function(require,module){' + readFileSync(url,'utf8') + '\n})')(localRequire,lib);
+  const search = {exports:{}};
+  const load = path => path.endsWith('/place-search') ? lib.exports
+    : path.endsWith('/place-service') ? {createPlaceService:()=>null} : require('./miniprogram/utils/permissions');
+  runInThisContext('(function(require,module){' + readFileSync(new URL('./miniprogram/pages/map/search.js',import.meta.url),'utf8') + '\n})')(load,search);
+  global.wx = {request(){assert.fail('unexpected request');}};
+  const page = {...search.exports,data:{sheet:'destination',query:'龙跃苑3区',suggestions:[]},
+    setData(patch){Object.assign(this.data,patch);}};
+  page.initializeSearch();
+  await page.searchEndpoint();
+  assert.equal(page.data.suggestions[0].name,'龙跃苑三区');
+  page.data.sheet='origin';
+  await page.searchEndpoint({detail:{value:'软件园北街'}});
+  assert.equal(page.data.suggestions[0].name,'软件园北街');
 });
