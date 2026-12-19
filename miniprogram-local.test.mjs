@@ -164,12 +164,7 @@ test('bundled POI search includes stations, residential areas, business parks an
  const search = module.exports.searchPlaces;
  directories.add('/fake/smartmap-place-index');
  const station = await search('北京南站');
- for (const query of ['白庙南检查站','北京市通州区白庙南综合检查站','白庙南公安检查站']) {
-   const results = await search(query);
-   assert.equal(results.length, 1);
-   assert.match(results[0].name, /白庙南/);
- }
- assert.equal((await search('窦店公安检查站')).some(p=>p.name==='窦店服务区'),false);
+ assert.equal((await search('白庙南检查站')).length,0);
  assert.equal(directories.size, 0);
  assert.equal(station[0].name,'北京南站');
  assert.equal(station[0].kind,'车站');
@@ -205,6 +200,22 @@ test('worker returns the same verified alternatives while the page stays respons
 });
 
 
+test('worker failure or unusable result retries with the same local planner and verifies the route', async t => {
+ t.after(()=>{delete wx.createWorker;});
+ for (const reply of [{type:'result',result:{reason:'NO_CLEAR_CONNECTED_ROUTE'}},{type:'error',message:'worker error'}]) {
+   let listener, attempts=0, terminated=0;
+   wx.createWorker=()=>({
+     onMessage(fn){listener=fn;queueMicrotask(()=>listener({type:'ready'}));},
+     postMessage(message){assert.equal(message.type,'plan');attempts++;queueMicrotask(()=>listener(reply));},
+     terminate(){terminated++;},
+   });
+   const result=await planRoute(input);
+   assert.equal(attempts,1);
+   assert.equal(terminated,1);
+   assert.deepEqual(result,reference);
+ }
+});
+
 test('compact routing metadata preserves every point, coordinate and signal direction', () => {
  const points = require('./cardududu-cameras.json').cameras;
  assert.deepEqual(require('./miniprogram/point-data/cameras'),points.map(
@@ -227,12 +238,12 @@ test('launch preloads the entire avoidance snapshot and immediate planning share
  app.onLaunch();
  await Promise.resolve();
  assert.equal(calls,1);
- const planning = module.exports.loadAvoidancePoints();
+ const planning = module.exports.loadCameras();
  assert.equal(module.exports.loadedCameras().length,0);
  const bundled = cameraRequire('../point-data/cameras.js');
  release(bundled);
  const points = await planning;
- assert.equal(points.length,bundled.length + require('./checkpoints.json').count);
+ assert.equal(points.length,bundled.length);
  assert.equal(new Set(points.map(point => point.id)).size,points.length);
  assert.equal(calls,1);
 });
@@ -253,9 +264,6 @@ test('point subpackage retries a failure and shares one successful load', async 
  const [first,second] = await Promise.all([loadCameras(),loadCameras()]);
  assert.equal(first,second);
  assert.equal(loadedCameras(),first);
- const all = await module.exports.loadAvoidancePoints();
- assert.equal(all.length, first.length + require('./checkpoints.json').count);
- assert.equal(await module.exports.loadAvoidancePoints(), all);
  assert.equal(calls,2);
 });
 
@@ -298,21 +306,7 @@ test('avoidance updates merge with all bundled points, survive restart and retai
  assert.equal(points.at(-1).longitude,116.272825);
  assert.equal(points.at(-1).latitude,40.047479);
  assert.equal(manager.loadedCameras(), points);
- const stations = require('./checkpoints.json').checkpoints;
- const combined = await manager.loadAvoidancePoints();
- assert.equal(combined.length, points.length + stations.length);
- assert.equal(combined[0], points[0]);
- const review = require('./miniprogram/utils/route-validation').verifyCameras(combined);
- for (const {osmNodeId,longitude,latitude} of stations) {
-   const id = 'checkpoint:' + osmNodeId;
-   const point = combined.find(p => p.id === id);
-   assert.equal(point.longitude,longitude);
-   assert.equal(point.latitude,latitude);
-   const coordinates = [longitude - 0.001, longitude + 0.001].map(longitude => ({longitude,latitude}));
-   for (const path of [coordinates, coordinates.slice().reverse()]) {
-     assert(review({coordinates:path,roadNames:[],roadClasses:[]}).some(p => p.id === id));
-   }
- }
+ assert.equal(await manager.loadCameras(),points);
  assert.deepEqual([...await fresh().loadCameras()],[...points]);
  for (const data of [[],['broken'],[row,'c^坏数据^^1^^100^^0^0']]) {
    response = {code:200,data};
@@ -329,8 +323,8 @@ test('avoidance updates merge with all bundled points, survive restart and retai
  assert.equal((await fresh().loadCameras()).at(-1).name,'新路');
  response.data.push(row.replace('a^', bundled[0].id + '^'));
  await manager.updateCameras();
- const merged = await fresh().loadAvoidancePoints();
- assert.equal(merged.length, combined.length);
+ const merged = await fresh().loadCameras();
+ assert.equal(merged.length, points.length);
  assert.equal(merged[0].name,'测试路');
  files.set('/fake/cardududu-cameras.json','corrupt');
  assert.equal(await fresh().loadCameras(),bundled);

@@ -30,24 +30,13 @@ function roadSections(names, counts) {
   return sections;
 }
 
-function validLevel(level) {
-  return level == null || (['bridge','tunnel','surface','unknown'].includes(level.kind)
-    && typeof level.ramp === 'boolean' && (level.layer === null || Number.isSafeInteger(level.layer)));
-}
-
 function verifiedRoutes(result, review) {
   const routes = [];
   for (const candidate of result.alternatives ?? [result]) {
     if (!Array.isArray(candidate?.blockers) || candidate.blockers.length || !candidate.route) continue;
-    const {coordinates, roadNames, roadClasses, roadLaneCounts = [], roadLevels, roadContext} = candidate.route;
+    const {coordinates, roadNames, roadClasses, roadLaneCounts = []} = candidate.route;
     if (!Array.isArray(coordinates) || coordinates.length < 2 || !coordinates.every(validPoint)
         || !Array.isArray(roadNames) || !Array.isArray(roadClasses) || !Array.isArray(roadLaneCounts)
-        || (roadLevels !== undefined && (!Array.isArray(roadLevels) || roadLevels.length !== coordinates.length
-          || !roadLevels.every(validLevel)))
-        || (roadContext !== undefined && (!roadContext || !Array.isArray(roadContext.points)
-          || !roadContext.points.every(validPoint) || !Array.isArray(roadContext.roads)
-          || roadContext.roads.some(road => !validPoint(road?.from) || !validPoint(road?.to)
-            || typeof road.name !== 'string' || !['main','side','unknown'].includes(road.kind) || !validLevel(road.level))))
         || roadNames.length !== coordinates.length || roadClasses.length !== coordinates.length
         || !roadNames.every(name => typeof name === 'string')
         || !Number.isFinite(candidate.durationSeconds) || candidate.durationSeconds < 0) continue;
@@ -56,9 +45,8 @@ function verifiedRoutes(result, review) {
     const replay = createRouteReplay(coordinates, roadNames, roadClasses);
     if (!replay) continue;
     routes.push({
-      coordinates, roadNames, roadClasses, roadLevels, roadContext,
-      roadLaneCounts, roadSections:roadSections(roadNames,roadLaneCounts),
-      ruralMeters:candidate.ruralMeters, turns:replay.turns, distanceMeters:replay.length, durationSeconds:candidate.durationSeconds,
+      coordinates, roadNames, roadClasses, roadLaneCounts, roadSections:roadSections(roadNames,roadLaneCounts),
+      turns:replay.turns, distanceMeters:replay.length, durationSeconds:candidate.durationSeconds,
       junctions:candidate.junctions, trafficSignals:candidate.trafficSignals, segmentSeconds:candidate.segmentSeconds,
       originGapMeters:candidate.originGapMeters, destinationGapMeters:candidate.destinationGapMeters, reviewPoints,
     });

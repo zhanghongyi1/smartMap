@@ -27,9 +27,6 @@ function stationMatch(stem, key) {
     && /(?:高速公路|高速|国道|省道)$/.test(longer.slice(0, -shorter.length)));
 }
 
-const stationPlaces = require('./checkpoints').map(([id,name,longitude,latitude]) =>
-  ({id:'station-'+id, name, longitude, latitude, kind:'检查站', key:normalize(name)}));
-
 const namedPlaces = places.map(([name, longitude, latitude], id) =>
   ({id, name, longitude, latitude, kind:'地点', key:normalize(name)}));
 let roadIndex;
@@ -104,7 +101,6 @@ async function searchPlaces(value) {
     if (group >= 0) groups[group].push(entry);
   }
   namedPlaces.forEach(addMatch);
-  stationPlaces.forEach(addMatch);
   const [roads,places] = await Promise.allSettled([Promise.resolve().then(loadRoadIndex),loadPlaces()]);
   if (places.status === 'fulfilled') {
     places.value.forEach(([name,x,y,kind,address,key,addressKey],i) => {
@@ -182,21 +178,15 @@ function createSuggestionSearch({local = searchPlaces, remote, now = Date.now,
       try {
         const station = stationKey(normalize(value));
         const candidates = uniqueStationResults(await remote(value), station);
-        let includedLocal = false;
         if (station) {
           const score = place => stationMatch(station, normalize(place.name)) ? 1 : 0;
           candidates.sort((a,b) => score(b) - score(a));
-          if (candidates.length && !score(candidates[0])) {
-            const fallback = stationPlaces.filter(place => stationMatch(station, place.key));
-            includedLocal = fallback.length > 0;
-            candidates.unshift(...fallback);
-          }
         }
-        const online = (includedLocal ? uniquePlaces(candidates) : candidates).slice(0,8)
+        const online = candidates.slice(0,8)
           .map(place => ({...place, id:place.id ?? coordinateKey(place)}));
         if (!isCurrent()) return null;
         if (online.length) {
-          const result = {places:online, remoteFailed:false, ...(includedLocal ? {local:true} : {})};
+          const result = {places:online, remoteFailed:false};
           if (cache.size >= 20) cache.delete(cache.keys().next().value);
           cache.set(key, result);
           return result;

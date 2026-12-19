@@ -31,9 +31,9 @@ function tile(path) {
   });
 }
 
-async function solve({origin,destination,cameras,manifest,elements,originHeading,allowRuralRoads}) {
+async function solve({origin,destination,cameras,manifest,elements,originHeading}) {
   let previous;
-  const options = {alternativeCount:2, originHeading, allowRuralRoads, onProgress(progress) {
+  const options = {alternativeCount:2, originHeading, onProgress(progress) {
     if (progress.stage === 'search' || progress.stage === 'snap' || previous === progress.stage) return;
     previous = progress.stage;
     worker.postMessage({type:'progress',progress});

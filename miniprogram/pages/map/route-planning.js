@@ -2,7 +2,7 @@ const {fetchComments} = require('../../utils/camera-comments');
 const { call, locationPermission } = require('../../utils/permissions');
 const localPlanner = require('../../utils/local-planner');
 const { parseCoordinates, resolvePlace } = require('../../utils/place-search');
-const { checkpointMarkers, fenceLines, routeMarkers, routeLines } = require('./route-overlays');
+const { fenceLines, routeMarkers, routeLines } = require('./route-overlays');
 
 const {planningHeading, usableFix, withMotion} = require('../../utils/navigation');
 const {roadBounds, updateRoads} = require('../../utils/road-updates');
@@ -124,8 +124,8 @@ module.exports = {
   resetRoute(data) {
     this.route = null;
     this.routeAlternatives = null;
-    this.routeMarkers = checkpointMarkers;
-    this.setData({hasRoute:false, driverView:false, mapRotation:0, routeOptions:[], laneText:'', mapLines:fenceLines, markers:checkpointMarkers, ...data});
+    this.routeMarkers = [];
+    this.setData({hasRoute:false, driverView:false, mapRotation:0, routeOptions:[], laneText:'', mapLines:fenceLines, markers:this.routeMarkers, ...data});
   },
   async locate() {
     if(this.data.busy || this.data.navigating || this.starting) return;
@@ -140,7 +140,7 @@ module.exports = {
       this.setEndpoint('origin', '当前位置', p);
       this.locatedOrigin = p;
       if (this.data.sheet === 'origin') this.closeSheet();
-      this.setData({latitude:p.latitude,longitude:p.longitude, markers:[...checkpointMarkers, {id:3, latitude:p.latitude, longitude:p.longitude, iconPath:'/assets/route-position.png', width:18, height:18, anchor:{x:0.5,y:0.5}}]});
+      this.setData({latitude:p.latitude,longitude:p.longitude, markers:[{id:3, latitude:p.latitude, longitude:p.longitude, iconPath:'/assets/route-position.png', width:18, height:18, anchor:{x:0.5,y:0.5}}]});
     }
     catch(e) { this.error(e); }
   },

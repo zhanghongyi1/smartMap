@@ -1,8 +1,8 @@
-const {loadAvoidancePoints} = require('./utils/cameras');
+const {loadCameras} = require('./utils/cameras');
 
 App({
   onLaunch() {
     // Planning retries a failed preload and waits for the full snapshot.
-    loadAvoidancePoints().catch(error => console.warn(error.message));
+    loadCameras().catch(error => console.warn(error.message));
   },
 });

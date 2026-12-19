@@ -21,7 +21,6 @@
       <text wx:if="{{ruralMeters}}">含乡村道路约 {{ruralMeters}} 米</text>
       <text class="verified">已复核避让点</text>
     </view>
-    <view class="coverage-note">检查站标注不全，未纳入路线复核</view>
     <view wx:if="{{replanning || navigationFeedback}}" class="guidance" aria-live="polite">{{status}}</view>
     <view wx:if="{{destinationGap}}" class="guidance">驾车终点距目的地约 {{destinationGap}} 米</view>
     <view wx:if="{{replanError}}" class="address-error" aria-live="polite">{{replanError}}</view>

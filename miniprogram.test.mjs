@@ -1235,18 +1235,15 @@ test('origin and destination can search local places and roads directly without 
   assert.equal(page.data.suggestions[0].name,'软件园北街');
 });
 
-test('public station pins have distinct IDs, stay visible on reset and are scoped to the route area', () => {
-  const {checkpointMarkers, routeMarkers} = require('./miniprogram/pages/map/route-overlays');
+test('reset clears route pins and previews only include route markers', () => {
+  const {routeMarkers} = require('./miniprogram/pages/map/route-overlays');
   const {resetRoute} = require('./miniprogram/pages/map/route-planning');
   const page = {setData(patch) {this.data = patch;}};
   resetRoute.call(page, {});
-  assert.equal(page.data.markers, checkpointMarkers);
-  assert.equal(new Set(checkpointMarkers.map(pin => pin.id)).size, checkpointMarkers.length);
-  const station = checkpointMarkers.find(pin => pin.callout.content.startsWith('白庙南检查站'));
-  assert.ok(station);
+  assert.deepEqual(page.data.markers, []);
   const markers = routeMarkers({coordinates:[{latitude:39.937,longitude:116.766},
     {latitude:39.937,longitude:116.770}], turns:[]});
-  assert.deepEqual(markers.filter(pin => pin.label?.content === '检查站'), [station]);
+  assert.deepEqual(markers.map(pin => pin.id), [1,2]);
   assert.equal(new Set(markers.map(pin => pin.id)).size, markers.length);
 });
 
@@ -1268,7 +1265,7 @@ test('station aliases match district and highway prefixes without inventing miss
 
 test('full camera layer survives route changes, vehicle updates, reset and refresh', async () => {
   const {syncCameraLayer} = require('./miniprogram/pages/map/route-planning');
-  const {routeMarkers, checkpointMarkers} = require('./miniprogram/pages/map/route-overlays');
+  const {routeMarkers} = require('./miniprogram/pages/map/route-overlays');
   const page = {data:{cameraRevision:0},setData(patch) {Object.assign(this.data,patch);}};
   await syncCameraLayer.call(page);
   await syncCameraLayer.call(page);
@@ -1282,7 +1279,7 @@ test('full camera layer survives route changes, vehicle updates, reset and refre
   const {combine} = module.exports;
   const route = routeMarkers({coordinates:[{longitude:116.4,latitude:40},{longitude:116.401,latitude:40}],turns:[]});
   const vehicle = {id:3,longitude:116.4,latitude:40};
-  for (const dynamic of [checkpointMarkers,route,[vehicle],[],checkpointMarkers]) {
+  for (const dynamic of [[],route,[vehicle],[]]) {
     const markers = combine(cameraCoordinates,cameraRevision,dynamic);
     assert.equal(markers.length,cameras.length + dynamic.length);
     assert.equal(new Set(markers.map(p=>p.id)).size,markers.length);

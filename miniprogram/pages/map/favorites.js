@@ -1,6 +1,6 @@
 const {parseCoordinates, coordinateKey} = require('../../utils/place-search');
 const {verifyCameras, verifiedRoutes} = require('../../utils/route-validation');
-const {loadAvoidancePoints} = require('../../utils/cameras');
+const {loadCameras} = require('../../utils/cameras');
 const {call} = require('../../utils/permissions');
 
 const storageKey = 'smartmap.favorites';
@@ -91,10 +91,10 @@ module.exports = {
     const item = this.data.favorites[event.currentTarget.dataset.index];
     if (!item || this.data.busy || this.data.navigating) return;
     let saved;
-    if (item.file && (this.data.allowRuralRoads !== false || item.ruralMeters === 0)) {
+    if (item.file) {
       const token = this.favoriteToken = {};
       try {
-        const cameras = await loadAvoidancePoints();
+        const cameras = await loadCameras();
         if (this.favoriteToken !== token || this.unloaded || this.data.favorites[event.currentTarget.dataset.index] !== item) return;
         saved = restore(item, cameras);
       }
@@ -107,7 +107,7 @@ module.exports = {
     this.setEndpoint('origin', item.origin, start);
     this.setEndpoint('destination', item.destination, end);
     this.closeSheet();
-    // Replan legacy or incompatible favorites under the current road preference.
+    // Replan legacy favorites that do not have a saved route.
     if (!saved) return this.plan();
     this.departure = {...start,name:item.origin};
     this.tripDestination = {...end,name:item.destination};

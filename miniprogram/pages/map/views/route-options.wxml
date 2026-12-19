@@ -16,7 +16,6 @@
   <view wx:elif="{{sheet === 'details'}}" class="group">
     <view class="group-title">{{origin}} → {{destination}}</view>
     <view class="empty">{{routeOptions[selectedRoute]}} · 已复核避让点 · {{usingUpdatedRoads ? '更新路网' : '内置路网'}}</view>
-    <view class="empty">检查站仅作地图标注，未纳入路线复核。未标注不代表沿途没有检查站，请以现场指示为准。</view>
     <view wx:if="{{originGap}}" class="empty">起点距可接入道路直线约 {{originGap}} 米</view>
     <view wx:if="{{destinationGap}}" class="empty">驾车终点距目的地直线约 {{destinationGap}} 米</view>
     <view class="detail-guidance">
@@ -59,17 +58,13 @@
     <button class="list-action" bindtap="toggleVoice">{{voice ? '关闭语音播报' : '开启语音并试听'}}</button>
     <picker class="list-action" range="{{['较慢','正常','较快']}}" value="{{voiceRate === 0.8 ? 0 : voiceRate === 1 ? 1 : 2}}" bindchange="setVoiceRate">语音速度 · {{voiceRate === 0.8 ? '较慢' : voiceRate === 1 ? '正常' : '较快'}}</picker>
     <block wx:if="{{sheet === 'settings'}}">
-      <label class="list-action rural-setting">
-        <text>允许乡村道路</text>
-        <switch checked="{{allowRuralRoads}}" bindchange="setRuralRoads" color="#1256bd" disabled="{{busy || navigating || hasRoute}}" />
-      </label>
-      <view class="empty">按道路编号和名称识别乡道、村道。路宽和路面信息可能不全，请以现场标志为准。</view>
       <button class="list-action" bindtap="updateAvoidancePoints" loading="{{updatingPoints}}" disabled="{{updatingRoads || busy || navigating || hasRoute}}">更新避让点位</button>
       <view wx:if="{{pointUpdateStatus}}" class="empty">{{pointUpdateStatus}}</view>
       <button class="list-action" bindtap="updateRoadNetwork" disabled="{{updatingRoads || busy || navigating}}">更新起终点周边路网</button>
       <view wx:if="{{roadUpdateStatus}}" class="empty">{{roadUpdateStatus}}</view>
       <button class="list-action" bindtap="settings">定位权限</button>
       <button class="list-action" bindtap="privacy">隐私保护指引</button>
+      <view class="empty">算路版本：f3c768e · 兼容模式</view>
     </block>
   </view>
 </scroll-view>

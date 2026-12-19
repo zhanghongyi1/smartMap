@@ -1,4 +1,4 @@
-import { createPointReviewer, roadLevel } from './route-planner.mjs';
+import { createPointReviewer } from './route-planner.mjs';
 
 const metersPerDegree = 111195;
 const publicValues = new Set(['yes', 'designated', 'permissive', 'official']);
@@ -132,7 +132,7 @@ function segmentKey(edge) {
 }
 
 export function routeOnLocalRoads(elements, cameras, origin, destination, options = {}) {
-  const graph = prepareRoadGraph(elements, cameras, options.convert ?? toGcj02, options.allowRuralRoads);
+  const graph = prepareRoadGraph(elements, cameras, options.convert ?? toGcj02);
   // Penalties change costs but never connectivity. Once the narrow snaps fail,
   // all alternatives on this graph need the same wider endpoint set.
   let widened = false;
@@ -267,34 +267,18 @@ function connectionGuidance(incoming, next, exits) {
   }
 }
 
-function ruralRoad(tags, name) {
-  // Unclassified roads also occur in cities. Only use explicit rural markers.
-  return /(?:^|;)\s*[YC]\s*\d{3,4}\s*(?:;|$)/i.test(tags.ref || '') || /^(乡道|村道)|[乡村]道$/.test(name);
-}
-
-function unsuitableRuralRoad(tags) {
-  const tooNarrow = value => {
-    const match = /^\s*(\d+(?:\.\d+)?)\s*(?:m|米)?\s*$/i.exec(value);
-    return match && Number(match[1]) < 2.5;
-  };
-  return tooNarrow(tags.width) || tooNarrow(tags.maxwidth) || tooNarrow(tags['maxwidth:physical'])
-    || /^(mud|sand|earth|dirt|ground|unpaved|gravel|grass)$/.test(tags.surface)
-    || /^(bad|very_bad|horrible|very_horrible|impassable)$/.test(tags.smoothness);
-}
-
-function prepareRoadGraph(elements, cameras, convert, allowRuralRoads = true) {
-  const ruralWays = new Set();
+function prepareRoadGraph(elements, cameras, convert) {
   const points = new Map(), edges = new Map(), roadNodes = new Set();
-  const contextRoads = [];
+  const review = createPointReviewer(cameras);
   const { rules, unsupportedWays } = turnRules(elements);
   for (const node of elements) {
     if (node.type === 'node') points.set(node.id, { id: node.id, ...convert(node), tags: node.tags ?? {} });
   }
-  function addEdge(from, to, way, name, kind, highway, speed, forward, laneCount, laneDirections, oneWay, level) {
+  function addEdge(from, to, way, name, kind, highway, speed, forward, laneCount, laneDirections, oneWay) {
     if (!from || !to) return;
     const meters = distance(from, to);
     if (meters < .05) return;
-    const edge = { from, to, way, name, kind, highway, rural:ruralWays.has(way), meters, forward, oneWay, level,
+    const edge = { from, to, way, name, kind, highway, meters, forward, oneWay,
       seconds: meters / speed * 3.6, physicalFrom: from.id, physicalTo: to.id, laneCount, laneDirections };
     if (!edges.has(from.id)) edges.set(from.id, []);
     edges.get(from.id).push(edge);
@@ -302,28 +286,13 @@ function prepareRoadGraph(elements, cameras, convert, allowRuralRoads = true) {
     roadNodes.add(to);
   }
   for (const { type, id, tags = {}, nodes = [] } of elements) {
-    if (type !== 'way' || !driveable.test(tags.highway)) continue;
-    const name = tags['name:zh'] ?? tags.name ?? '';
-    const kind = /辅路/.test(name) ? 'side' : /主路/.test(name) || tags.highway === 'motorway' ? 'main' : 'unknown';
-    const level = roadLevel(tags);
-    if (cameras.length) {
-      for (let i = 1; i < nodes.length; i++) {
-        const from = points.get(nodes[i - 1]), to = points.get(nodes[i]);
-        if (from && to) contextRoads.push({
-          from: {latitude: from.latitude, longitude: from.longitude},
-          to: {latitude: to.latitude, longitude: to.longitude}, name, kind, level,
-        });
-      }
-    }
-    if (unsupportedWays.has(id) || !permitted(tags)) continue;
-    if (ruralRoad(tags, name)) {
-      if (!allowRuralRoads || unsuitableRuralRoad(tags)) continue;
-      ruralWays.add(id);
-    }
+    if (type !== 'way' || !driveable.test(tags.highway) || unsupportedWays.has(id) || !permitted(tags)) continue;
     if (['driveway', 'parking_aisle', 'drive-through', 'emergency_access'].includes(tags.service)) continue;
     const oneWay = tags['oneway:motorcar'] ?? tags['oneway:motor_vehicle'] ?? tags.oneway
       ?? (tags.junction === 'roundabout' || tags.highway === 'motorway' ? 'yes' : 'no');
     if (!['yes', '1', 'true', '-1', 'no', '0', 'false'].includes(oneWay)) continue;
+    const name = tags['name:zh'] ?? tags.name ?? '';
+    const kind = /辅路/.test(name) ? 'side' : /主路/.test(name) || tags.highway === 'motorway' ? 'main' : 'unknown';
     const speed = Number(tags.maxspeed) || (/motorway|trunk/.test(tags.highway) ? 65 : /primary|secondary/.test(tags.highway) ? 40 : 25);
     const isOneWay = !['no', '0', 'false'].includes(oneWay);
     const forward = directionLaneData(tags, true, isOneWay);
@@ -332,11 +301,11 @@ function prepareRoadGraph(elements, cameras, convert, allowRuralRoads = true) {
       const from = points.get(nodes[i - 1]), to = points.get(nodes[i]);
       if (oneWay !== '-1') {
         addEdge(from, to, id, name, kind, tags.highway, speed, true, forward.laneCount,
-          i === nodes.length - 1 ? forward.directions : undefined, isOneWay, level);
+          i === nodes.length - 1 ? forward.directions : undefined, isOneWay);
       }
       if (!isOneWay || oneWay === '-1') {
         addEdge(to, from, id, name, kind, tags.highway, speed, false, backward.laneCount,
-          i === 1 ? backward.directions : undefined, isOneWay, level);
+          i === 1 ? backward.directions : undefined, isOneWay);
       }
     }
   }
@@ -348,7 +317,6 @@ function prepareRoadGraph(elements, cameras, convert, allowRuralRoads = true) {
     bounds.south = Math.min(bounds.south, node.latitude);
     bounds.north = Math.max(bounds.north, node.latitude);
   }
-  const review = createPointReviewer(cameras, contextRoads);
   return { points, edges, roadNodes, review, rules, physicalEdges, bounds, snaps:new Map() };
 }
 
@@ -417,7 +385,7 @@ function searchRoads(elements, cameras, origin, destination, {
     if (seconds >= (cost.get(edge) ?? Infinity)) return;
     if (edge.allowed === undefined) {
       edge.allowed = !review.hasBlocker({ coordinates: [edge.from, edge.to],
-        roadNames: ['', edge.name], roadLevels: [null, edge.level], roadClasses: ['unknown', edge.kind] });
+        roadNames: ['', edge.name], roadClasses: ['unknown', edge.kind] });
       if (!edge.allowed) excluded++;
     }
     if (!edge.allowed) return;
@@ -551,16 +519,12 @@ function searchRoads(elements, cameras, origin, destination, {
     })), lanes, laneCount: incoming.laneCount, fork, name, connection });
   }
   const route = { coordinates: coordinates.map(({ latitude, longitude }) => ({ latitude, longitude })),
-    roadLevels: [null, ...path.map(edge => edge.level)],
     roadNames: ['', ...path.map(edge => edge.name)], roadLaneCounts: [undefined, ...path.map(edge => edge.laneCount)], roadClasses: ['unknown', ...path.map(edge => edge.kind)] };
-  route.roadContext = review.context(route);
   const blockers = review(route);
   onProgress({ stage: 'review', blockers: blockers.length });
   const segmentSeconds = path.map((edge, index) =>
     edge.seconds + (index > 0 ? turnDelay(path[index - 1], edge) : 0));
-  return { route, blockers, points: review.inspect(route), junctions, trafficSignals,
-    ruralMeters: path.reduce((sum, edge) => sum + (edge.rural ? edge.meters : 0), 0),
-    distanceMeters: path.reduce((sum, edge) => sum + edge.meters, 0),
+  return { route, blockers, points: review.inspect(route), junctions, trafficSignals, distanceMeters: path.reduce((sum, edge) => sum + edge.meters, 0),
     durationSeconds: segmentSeconds.reduce((sum, seconds) => sum + seconds, 0), segmentSeconds,
     originGapMeters: distance(origin, coordinates[0]), destinationGapMeters: distance(destination, coordinates.at(-1)),
     roadNodes: roadNodes.size,
@@ -580,7 +544,7 @@ export function roadTileKeys(manifest, origin, destination, padding, latitudePad
   });
 }
 
-export async function routeFromTileFiles(cameras, origin, destination, { onProgress = () => {}, fetchTile, originHeading, allowRuralRoads, alternativeCount = 1 } = {}) {
+export async function routeFromTileFiles(cameras, origin, destination, { onProgress = () => {}, fetchTile, originHeading, alternativeCount = 1 } = {}) {
   const manifestResponse = await fetchTile('./local-road-tiles/manifest.json');
   if (!manifestResponse.ok) throw Error('本地路网索引未加载。');
   const manifest = await manifestResponse.json();
@@ -621,7 +585,7 @@ export async function routeFromTileFiles(cameras, origin, destination, { onProgr
       }));
     }
     onProgress({ stage: 'loaded', records: records.size, cameras: cameras.length, tiles: loaded.size });
-    const candidate = routeOnLocalRoads([...records.values()], cameras, origin, destination, { snapLimitMeters: 240, onProgress, originHeading, allowRuralRoads, alternativeCount });
+    const candidate = routeOnLocalRoads([...records.values()], cameras, origin, destination, { snapLimitMeters: 240, onProgress, originHeading, alternativeCount });
     if (!result.route || (candidate.route && !candidate.blockers.length)) result = candidate;
     if (result.route && !result.blockers.length && result.distanceMeters < longRouteMeters
         && (result.alternatives?.length ?? 1) >= alternativeCount) break;

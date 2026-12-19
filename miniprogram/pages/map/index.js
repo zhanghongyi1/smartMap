@@ -8,7 +8,7 @@ const simulation = require('./navigation/simulation');
 const replanning = require('./navigation/replanning');
 const guidance = require('./navigation/guidance');
 const voice = require('./navigation/voice');
-const { checkpointMarkers, fenceLines } = require('./route-overlays');
+const { fenceLines } = require('./route-overlays');
 const { routeDetails } = require('../../utils/navigation');
 
 Page({
@@ -32,7 +32,7 @@ Page({
     this.setData({
       allowRuralRoads:wx.getStorageSync?.('smartmap.allowRuralRoads') !== false,
       traffic:wx.getStorageSync?.('smartmap.traffic') !== false,
-      mapLines:fenceLines, markers:checkpointMarkers,
+      mapLines:fenceLines, markers:[],
     });
   },
   setScreenAwake(keepScreenOn) {

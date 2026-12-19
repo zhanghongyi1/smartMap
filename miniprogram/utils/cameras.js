@@ -1,9 +1,6 @@
 const {readCameras, refreshCameras} = require('./camera-updates');
-const checkpointPoints = require('./checkpoints').map(([id, name, longitude, latitude]) => ({
-  id:'checkpoint:' + id, name, longitude, latitude, tags:'',
-}));
 let bundled, pending, updating;
-let snapshot = {cameras:[], avoidance:[]};
+let snapshot = [];
 
 function activate(updates) {
   let cameras = bundled;
@@ -12,7 +9,7 @@ function activate(updates) {
     for (const point of updates) byId.set(point.id, point);
     cameras = Array.from(byId.values());
   }
-  snapshot = {cameras, avoidance:cameras.concat(checkpointPoints)};
+  snapshot = cameras;
   return snapshot;
 }
 
@@ -43,6 +40,4 @@ function updateCameras() {
   return updating;
 }
 
-const loadCameras = async () => (await loadSnapshot()).cameras;
-const loadAvoidancePoints = async () => (await loadSnapshot()).avoidance;
-module.exports = {loadAvoidancePoints, loadCameras, updateCameras, loadedCameras:() => snapshot.cameras};
+module.exports = {loadCameras:loadSnapshot, updateCameras, loadedCameras:() => snapshot};

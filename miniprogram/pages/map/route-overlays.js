@@ -1,15 +1,6 @@
 const { createRouteReplay } = require('../../engine/route-planner');
 const { roadFence } = require('../../utils/road-fence');
 
-const checkpoints = require('../../utils/checkpoints');
-const checkpointMarkers = checkpoints.map(([,name,longitude,latitude], index) => ({
-  id:300 + index, latitude, longitude, iconPath:'/assets/ui-pin.png',
-  width:23, height:23, anchor:{x:0.5,y:1}, zIndex:2,
-  label:{content:'检查站', color:'#ffffff', bgColor:'#884000', borderRadius:4,
-    fontSize:12, padding:3, anchorX:-21, anchorY:1},
-  callout:{content:name + '\n来源：OpenStreetMap · 仅供参考，覆盖不全', display:'BYCLICK', padding:8, borderRadius:6},
-}));
-
 const fenceLines = roadFence.edges.map(points => ({points, color:'#d6761b', width:3, dottedLine:true}));
 
 function previewMarkers(route) {
@@ -46,19 +37,9 @@ function previewMarkers(route) {
 
 function routeMarkers(route) {
   const points = route.coordinates;
-  const bounds = points.reduce((box, point) => ({
-    south:Math.min(box.south, point.latitude), north:Math.max(box.north, point.latitude),
-    west:Math.min(box.west, point.longitude), east:Math.max(box.east, point.longitude),
-  }), {south:90, north:-90, west:180, east:-180});
-  bounds.south -= 0.004;
-  bounds.north += 0.004;
-  bounds.west -= 0.004;
-  bounds.east += 0.004;
   const markerSize = {width:24, height:32, anchor:{x:0.5, y:0.97}, zIndex:3};
   return [
     ...previewMarkers(route),
-    ...checkpointMarkers.filter(point => point.latitude >= bounds.south && point.latitude <= bounds.north
-      && point.longitude >= bounds.west && point.longitude <= bounds.east),
     {id:1, ...points[0], ...markerSize, iconPath:'/assets/route-start.png', label:{content:'起点'}},
     {id:2, ...points[points.length-1], ...markerSize, iconPath:'/assets/route-end.png', label:{content:'终点'}},
   ];
@@ -92,4 +73,4 @@ function uprightMarkers(markers, rotation = 0) {
   return rotate ? markers.map(marker => ({...marker, rotate})) : markers;
 }
 
-module.exports = { checkpointMarkers, fenceLines, routeMarkers, routeLines, vehicleMarker, uprightMarkers };
+module.exports = { fenceLines, routeMarkers, routeLines, vehicleMarker, uprightMarkers };

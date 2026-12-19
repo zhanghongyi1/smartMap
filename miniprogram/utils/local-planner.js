@@ -5,7 +5,7 @@ const {verifyCameras, verifiedRoutes} = require('./route-validation');
 const {readNetwork} = require('./road-updates');
 const manifest = require('./road-manifest');
 const index = require('./road-index');
-const {loadAvoidancePoints} = require('./cameras');
+const {loadCameras} = require('./cameras');
 const roadLoaders = require('./road-loaders');
 const packages = new Map();
 let planning = false;
@@ -52,8 +52,8 @@ async function readTile(path,packed) {
     return {ok:true, json:async()=>({elements})};
   });
 }
-// One isolated graph per request. The page only performs package and file I/O.
-async function compute(cameras,origin,destination,options,elements) {
+// Prefer the isolated worker, and retry with the same graph inputs on the page if needed.
+async function compute(cameras,origin,destination,options,review,elements) {
   const local = () => elements
     ? routeOnLocalRoads(elements,cameras,origin,destination,{...options,snapLimitMeters:240})
     : routeFromTileFiles(cameras,origin,destination,{...options,fetchTile});
@@ -61,7 +61,7 @@ async function compute(cameras,origin,destination,options,elements) {
   let thread, timer, closed = false;
   try {
     thread = wx.createWorker('workers/planner.js');
-    return await new Promise((resolve,reject) => {
+    const result = await new Promise((resolve,reject) => {
       const unavailable = () => reject(Object.assign(Error('后台算路不可用'),{unavailable:true}));
       timer = setTimeout(unavailable,4000);
       thread.onProcessKilled?.(unavailable);
@@ -72,7 +72,7 @@ async function compute(cameras,origin,destination,options,elements) {
           if (message.type === 'ready') {
             clearTimeout(timer);
             timer = setTimeout(()=>reject(Error('路线规划超时，请缩短路线后重试。')),120000);
-            thread.postMessage({type:'plan',origin,destination,cameras,manifest,elements,allowRuralRoads:options.allowRuralRoads,originHeading:options.originHeading});
+            thread.postMessage({type:'plan',origin,destination,cameras,manifest,elements,originHeading:options.originHeading});
           } else if (message.type === 'tile') {
             const data = await fetchTile(message.path,true);
             if (!data.binary) throw Error('路网瓦片缺失');
@@ -83,12 +83,14 @@ async function compute(cameras,origin,destination,options,elements) {
         } catch (error) { reject(error); }
       });
     });
+    if (result && verifiedRoutes(result, review).length) return result;
+    console.warn("后台算路没有返回可用路线，切换主线程重试。", result?.reason || "结果复核失败");
   } catch (error) {
-    if (thread && !error.unavailable) throw error;
+    console.warn("后台算路异常，切换主线程重试。", error?.message || error);
   } finally {
     closed = true;
     clearTimeout(timer);
-    thread?.terminate();
+    try { thread?.terminate(); } catch (error) { console.warn("后台算路线程已退出。", error?.message); }
     await Promise.allSettled([...pendingTiles]);
   }
   return local();
@@ -101,19 +103,19 @@ async function planRoute(input, onProgress=()=>{}) {
   try {
     // Yield before CPU work so the loading state renders.
     await new Promise(resolve=>setTimeout(resolve,30));
-    const cameras = await loadAvoidancePoints();
+    const cameras = await loadCameras();
     const review = verifyCameras(cameras);
-    const options = {onProgress, alternativeCount:2, allowRuralRoads:input.allowRuralRoads !== false, originHeading:input.originHeading};
+    const options = {onProgress, alternativeCount:2, originHeading:input.originHeading};
     const elements = readNetwork(origin, destination);
     let updated;
     if (elements) {
       try {
-        updated = await compute(cameras,origin,destination,options,elements);
+        updated = await compute(cameras,origin,destination,options,review,elements);
         const alternatives = verifiedRoutes(updated, review);
         if (alternatives.length) return {...alternatives[0], alternatives, source:'updated'};
       } catch (_) { /* A bad local update must not disable bundled planning. */ }
     }
-    const result = await compute(cameras,origin,destination,options);
+    const result = await compute(cameras,origin,destination,options,review);
     const alternatives = verifiedRoutes(result, review);
     if (alternatives.length) return {...alternatives[0], alternatives, source:'bundled'};
     const failure = result.reason === 'OUTSIDE_LOCAL_COVERAGE' && updated ? updated : result;
@@ -128,7 +130,8 @@ async function planRoute(input, onProgress=()=>{}) {
       });
     }
     if (failure.reason === 'OUTSIDE_LOCAL_COVERAGE') throw Error('路网未覆盖全程，可在设置中更新起终点周边路网。');
-    throw Error('未找到通过点位复核的路线，请调整道路入口。');
+    if (failure.reason === 'NO_CLEAR_CONNECTED_ROUTE') throw Error('未找到连通的可用路线，请尝试附近道路入口。');
+    throw Error('路线复核未通过，请重新规划或调整道路入口。');
   } finally {await Promise.allSettled([...pendingTiles]);planning=false;}
 }
 module.exports={planRoute};

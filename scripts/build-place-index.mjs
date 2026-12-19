@@ -42,6 +42,7 @@ const rank = ['入口','车站','住宅区','学校','医疗','办公','停车�
 for (const line of readFileSync(process.argv[2],'utf8').trim().split('\n')) {
   const [name,lon,lat,kind,address] = JSON.parse(line);
   if (!name || !rank.includes(kind)) continue;
+  if (name.endsWith('检查站') && !name.includes('森林防火')) continue;
   // Collapse colocated platform, station and building labels.
   const key = [name,lon.toFixed(3),lat.toFixed(3)].join('|');
   const existing = entries.get(key);
