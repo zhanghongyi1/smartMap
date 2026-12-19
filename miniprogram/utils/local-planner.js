@@ -1,10 +1,11 @@
+const {withUnpackDirectory} = require('./unpack-directory');
 const { decodeRoadTile } = require('./road-tile-codec');
 const { routeFromTileFiles, routeOnLocalRoads } = require('../engine/local-road-router');
 const {verifyCameras, verifiedRoutes} = require('./route-validation');
 const {readNetwork} = require('./road-updates');
 const manifest = require('./road-manifest');
 const index = require('./road-index');
-const {loadCameras} = require('./cameras');
+const {loadAvoidancePoints} = require('./cameras');
 const roadLoaders = require('./road-loaders');
 const packages = new Map();
 let planning = false;
@@ -27,9 +28,6 @@ function loadPackage(n) {
   }
   return packages.get(n);
 }
-function fsCall(fs, name, options) {
-  return new Promise((resolve, reject) => fs[name]({...options,success:resolve,fail:reject}));
-}
 function fetchTile(path,packed=false) {
   const task=readTile(path,packed); pendingTiles.add(task);
   task.then(()=>pendingTiles.delete(task),()=>pendingTiles.delete(task));
@@ -41,23 +39,18 @@ async function readTile(path,packed) {
   if (!match || index[match[1]] === undefined) return {ok:false};
   const key=match[1], n=index[key];
   const tiles = await loadPackage(n);
-  const fs = wx.getFileSystemManager();
   const target = `${wx.env.USER_DATA_PATH}/smartmap-tile-${key}`;
   const zipFilePath = `${target}/tile.zip`;
-  await fsCall(fs, 'mkdir', {dirPath:target, recursive:true});
-  try {
+  return withUnpackDirectory(target, async run => {
     // Write the bundled bytes into the mini-program sandbox before unzipping.
-    await fsCall(fs, 'writeFile', {filePath:zipFilePath, data:tiles[key], encoding:'base64'});
-    await fsCall(fs, 'unzip', {zipFilePath, targetPath:target});
-    const binary = await fsCall(fs, 'readFile', {filePath:`${target}/${key}.bin`, ...(packed ? {encoding:'base64'} : {})});
-    const metadata = await fsCall(fs, 'readFile', {filePath:`${target}/${key}.json`, encoding:'utf8'});
+    await run('writeFile', {filePath:zipFilePath, data:tiles[key], encoding:'base64'});
+    await run('unzip', {zipFilePath, targetPath:target});
+    const binary = await run('readFile', {filePath:`${target}/${key}.bin`, ...(packed ? {encoding:'base64'} : {})});
+    const metadata = await run('readFile', {filePath:`${target}/${key}.json`, encoding:'utf8'});
     if (packed) return {binary:binary.data, metadata:metadata.data};
     const elements = decodeRoadTile(binary.data, metadata.data);
     return {ok:true, json:async()=>({elements})};
-  } finally {
-    // At most six tiles are inflated concurrently; don't retain a second copy on disk.
-    try {await fsCall(fs,'rmdir',{dirPath:target,recursive:true});} catch (_) {}
-  }
+  });
 }
 // One isolated graph per request. The page only performs package and file I/O.
 async function compute(cameras,origin,destination,options,elements) {
@@ -79,7 +72,7 @@ async function compute(cameras,origin,destination,options,elements) {
           if (message.type === 'ready') {
             clearTimeout(timer);
             timer = setTimeout(()=>reject(Error('路线规划超时，请缩短路线后重试。')),120000);
-            thread.postMessage({type:'plan',origin,destination,cameras,manifest,elements,originHeading:options.originHeading});
+            thread.postMessage({type:'plan',origin,destination,cameras,manifest,elements,allowRuralRoads:options.allowRuralRoads,originHeading:options.originHeading});
           } else if (message.type === 'tile') {
             const data = await fetchTile(message.path,true);
             if (!data.binary) throw Error('路网瓦片缺失');
@@ -108,9 +101,9 @@ async function planRoute(input, onProgress=()=>{}) {
   try {
     // Yield before CPU work so the loading state renders.
     await new Promise(resolve=>setTimeout(resolve,30));
-    const cameras = await loadCameras();
+    const cameras = await loadAvoidancePoints();
     const review = verifyCameras(cameras);
-    const options = {onProgress, alternativeCount:2, originHeading:input.originHeading};
+    const options = {onProgress, alternativeCount:2, allowRuralRoads:input.allowRuralRoads !== false, originHeading:input.originHeading};
     const elements = readNetwork(origin, destination);
     let updated;
     if (elements) {

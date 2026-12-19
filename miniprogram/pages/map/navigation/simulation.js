@@ -2,7 +2,7 @@ const { createSimulation } = require('../../../utils/navigation');
 
 module.exports = {
   startSimulation() {
-    if (this.starting || this.data.busy || this.data.navigating || !this.route || !this.visible) return;
+    if (this.starting || this.data.busy || this.data.navigating || this.replanToken || !this.route || !this.visible) return;
     try {
       this.simulation = createSimulation(this.route);
     } catch (error) {
@@ -34,23 +34,26 @@ module.exports = {
     clearInterval(this.simulationTimer);
     this.simulationTimer = null;
     const playback = this.simulationPlayback = {};
-    const frame = this.simulation(this.simulationElapsed, 1);
-    if (!this.simulationElapsed) this.speak('start');
+    const currentFrame = () => this.simulation(this.simulationElapsed, 1, this.data.simulationRate, this.data.voiceRate);
+    const frame = currentFrame();
+    if (!this.simulationElapsed && !frame.audio) this.speak('start');
     this.updateNavigation(frame.position, frame, {
       initialView:{...initialView, simulationRunning:true, arrived:false},
       onRendered:() => {
         if (playback !== this.simulationPlayback || !this.data.simulationRunning || !this.visible || frame.arrived) return;
         let previous = Date.now();
+        let lastPanel = previous;
         this.simulationTimer = setInterval(() => {
           if (playback !== this.simulationPlayback || !this.data.simulationRunning) return;
           const now = Date.now();
           this.simulationElapsed += Math.max(0, now - previous) * this.data.simulationRate;
           previous = now;
-          const next = this.simulation(this.simulationElapsed, 1);
-          this.updateNavigation(next.position, next);
-        // Let the native map finish rotating before the next center update.
-        // Playback distance still follows elapsed time and the selected rate.
-        }, 500);
+          const next = currentFrame();
+          // Move the map in smaller steps without rebuilding the guidance cards every frame.
+          const poseOnly = now - lastPanel < 500 && !next.audio && !next.arrived;
+          if (!poseOnly) lastPanel = now;
+          this.updateNavigation(next.position, next, {poseOnly});
+        }, 100);
       },
     });
   },

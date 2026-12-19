@@ -1,0 +1,22 @@
+<block wx:if="{{commentPanel}}">
+  <view class="comments-mask" bindtap="closePointComments" aria-label="关闭评论"></view>
+  <view class="comments-panel">
+    <view class="comments-row">
+      <text class="comments-name">{{commentPanel.name}}</text>
+      <button class="pill" bindtap="closePointComments">关闭</button>
+    </view>
+    <view class="comments-meta">{{commentPanel.tags}}</view>
+    <view class="comments-row comments-heading">车友评论</view>
+    <view wx:if="{{commentPanel.loading}}" class="comments-status">正在加载评论…</view>
+    <view wx:elif="{{commentPanel.failed}}" class="comments-status">
+      <view>{{commentPanel.error}}</view><text class="comments-link" bindtap="loadPointComments">重试</text>
+    </view>
+    <view wx:elif="{{!commentPanel.comments.length}}" class="comments-status">暂无评论</view>
+    <scroll-view wx:else scroll-y class="comments-list">
+      <view wx:for="{{commentPanel.comments}}" wx:key="index" class="comment-item">
+        <view class="comments-row"><text>{{item.author}}</text><text class="comments-meta">{{item.time}}</text></view>
+        <text user-select class="comment-body">{{item.body}}</text>
+      </view>
+    </scroll-view>
+  </view>
+</block>

@@ -1,18 +1,19 @@
 const { createRouteReplay } = require('../../engine/route-planner');
-const {loadedCameras} = require('../../utils/cameras');
 const { roadFence } = require('../../utils/road-fence');
+
+const checkpoints = require('../../utils/checkpoints');
+const checkpointMarkers = checkpoints.map(([,name,longitude,latitude], index) => ({
+  id:300 + index, latitude, longitude, iconPath:'/assets/ui-pin.png',
+  width:23, height:23, anchor:{x:0.5,y:1}, zIndex:2,
+  label:{content:'检查站', color:'#ffffff', bgColor:'#884000', borderRadius:4,
+    fontSize:12, padding:3, anchorX:-21, anchorY:1},
+  callout:{content:name + '\n来源：OpenStreetMap · 仅供参考，覆盖不全', display:'BYCLICK', padding:8, borderRadius:6},
+}));
 
 const fenceLines = roadFence.edges.map(points => ({points, color:'#d6761b', width:3, dottedLine:true}));
 
-function previewMarkers(route, bounds) {
-  const {south, north, west, east} = bounds;
+function previewMarkers(route) {
   const replay = createRouteReplay(route.coordinates);
-  const cameraMarkers = loadedCameras().filter(point =>
-    point.latitude >= south && point.latitude <= north && point.longitude >= west && point.longitude <= east
-  ).slice(0, 180).map(({latitude, longitude}, index) => ({
-    id:100 + index, latitude, longitude, iconPath:'/assets/map-camera.png', width:19, height:19,
-    anchor:{x:0.5, y:0.5}, zIndex:1,
-  }));
   const signals = (route.trafficSignals || []).map(distance => ({distance, icon:'signal', title:'信号灯', priority:1}));
   const turns = route.turns.filter(turn => turn.direction !== '直行').map(({distance, direction, roadName}) => ({
     distance, title:[direction, roadName].filter(Boolean).join(' · '), priority:3,
@@ -36,12 +37,11 @@ function previewMarkers(route, bounds) {
         ? preferred.title + ' · 信号灯' : preferred.title,
     };
   }
-  const guidance = landmarks.map(({distance, icon, title}, index) => ({
+  return landmarks.map(({distance, icon, title}, index) => ({
     id:1000 + index, ...replay.pointAt(distance), iconPath:`/assets/map-${icon}.png`,
     distance, callout:{content:title, display:'BYCLICK', padding:6},
     width:25, height:25, anchor:{x:0.5, y:0.5}, zIndex:2,
   }));
-  return [...cameraMarkers, ...guidance];
 }
 
 function routeMarkers(route) {
@@ -56,7 +56,9 @@ function routeMarkers(route) {
   bounds.east += 0.004;
   const markerSize = {width:24, height:32, anchor:{x:0.5, y:0.97}, zIndex:3};
   return [
-    ...previewMarkers(route, bounds),
+    ...previewMarkers(route),
+    ...checkpointMarkers.filter(point => point.latitude >= bounds.south && point.latitude <= bounds.north
+      && point.longitude >= bounds.west && point.longitude <= bounds.east),
     {id:1, ...points[0], ...markerSize, iconPath:'/assets/route-start.png', label:{content:'起点'}},
     {id:2, ...points[points.length-1], ...markerSize, iconPath:'/assets/route-end.png', label:{content:'终点'}},
   ];
@@ -72,10 +74,22 @@ function routeLines(route, alternatives) {
   ];
 }
 
+// The map rotates this marker with the road. Its heading is relative to north.
+function vehicleMarker(position, bearing) {
+  if (!position) return null;
+  const arrow = Number.isFinite(bearing);
+  const size = arrow ? 42 : 20;
+  return {
+    id:3, latitude:position.latitude, longitude:position.longitude, rotate:arrow ? bearing : 0,
+    iconPath:arrow ? '/assets/route-vehicle.png' : '/assets/route-position.png',
+    width:size, height:size, anchor:{x:0.5, y:0.5}, zIndex:4,
+  };
+}
+
 // Keep route signs upright while the map turns beneath the vehicle.
 function uprightMarkers(markers, rotation = 0) {
   const rotate = (360 - rotation) % 360;
   return rotate ? markers.map(marker => ({...marker, rotate})) : markers;
 }
 
-module.exports = { fenceLines, routeMarkers, routeLines, uprightMarkers };
+module.exports = { checkpointMarkers, fenceLines, routeMarkers, routeLines, vehicleMarker, uprightMarkers };

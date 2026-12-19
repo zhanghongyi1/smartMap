@@ -1,12 +1,12 @@
-<view wx:if="{{hasRoute && !navigating && !sheet}}" class="bottom preview-bottom">
+<view wx:if="{{hasRoute && !navigating && (!sheet || sheet === 'options')}}" class="bottom preview-bottom">
   <view class="card">
-    <view wx:if="{{!navigating}}" class="summary">
+    <view class="summary">
       <text>{{origin}} → {{destination}}</text>
       <button data-sheet="details" bindtap="openSheet">路线详情</button>
     </view>
-    <view wx:if="{{!navigating}}" class="choices">
+    <view wx:if="{{routeOptions.length > 1}}" class="choices">
       <button wx:for="{{routeOptions}}" wx:key="*this" class="choice {{index === selectedRoute ? 'selected' : ''}}"
-        disabled="{{busy || starting}}" data-index="{{index}}" bindtap="selectRoute">
+        disabled="{{busy || replanning}}" data-index="{{index}}" bindtap="selectRoute">
         <view class="choice-title">
           <image class="ui-icon" src="/assets/ui-{{index === selectedRoute ? 'selected' : 'unselected'}}.png" mode="aspectFit" />
           <text>{{fromFavorite ? '常用路线' : index === 0 ? '推荐路线' : '方案 ' + (index + 1)}}</text>
@@ -14,21 +14,27 @@
         <text>{{item}}</text>
       </button>
     </view>
-    <view wx:if="{{!navigating && (starting || navigationFeedback)}}" class="guidance" aria-live="polite">{{status}}</view>
-    <view wx:elif="{{!navigating}}" class="verified">已通过避让复核</view>
-    <view wx:if="{{destinationGap && !navigating}}" class="guidance">驾车终点距目的地约 {{destinationGap}} 米</view>
+    <view class="route-facts">
+      <block wx:if="{{routeOptions.length === 1}}">
+        <text class="route-time">约 {{routeMinutes}} 分钟</text><text>{{routeKilometers}} 公里</text>
+      </block>
+      <text wx:if="{{ruralMeters}}">含乡村道路约 {{ruralMeters}} 米</text>
+      <text class="verified">已复核避让点</text>
+    </view>
+    <view class="coverage-note">检查站标注不全，未纳入路线复核</view>
+    <view wx:if="{{replanning || navigationFeedback}}" class="guidance" aria-live="polite">{{status}}</view>
+    <view wx:if="{{destinationGap}}" class="guidance">驾车终点距目的地约 {{destinationGap}} 米</view>
     <view wx:if="{{replanError}}" class="address-error" aria-live="polite">{{replanError}}</view>
     <view class="actions">
-      <block wx:if="{{!navigating && !starting}}">
-        <button class="primary" bindtap="start"><image class="ui-icon " src="/assets/ui-navigate.png" mode="aspectFit" /><text>开始导航</text></button>
-        <button class="simulate" bindtap="startSimulation"><image class="ui-icon " src="/assets/ui-play.png" mode="aspectFit" /><text>模拟开车</text></button>
-      </block>
-      <button wx:else class="primary" bindtap="stopNavigation">退出导航</button>
-      <button wx:if="{{(navigating || starting) && !following}}" class="resume" bindtap="resumeFollowing">
-        <image class="ui-icon" src="/assets/ui-locate.png" mode="aspectFit" /><text>继续导航</text>
+      <button class="primary navigation-action" bindtap="navigationAction" disabled="{{replanning || busy}}">
+        <view class="drive-icon icon-follow"></view><text>开始导航</text>
       </button>
-      <button wx:if="{{!navigating && !starting && overview}}" class="fit" aria-label="司机视角" bindtap="showDriverPreview"><image class="ui-icon" src="/assets/ui-navigate.png" mode="aspectFit" /></button>
-      <button wx:else class="fit" aria-label="全程概览" bindtap="fitRoute"><image class="ui-icon" src="/assets/ui-overview.png" mode="aspectFit" /></button>
+      <view class="secondary-actions">
+        <button class="simulate" bindtap="startSimulation" disabled="{{replanning || busy}}">
+          <image class="ui-icon" src="/assets/ui-play.png" mode="aspectFit" /><text>模拟开车</text>
+        </button>
+        <button wx:if="{{canReturn}}" class="drive-control" aria-label="一键返航" disabled="{{replanning || busy}}" bindtap="returnToOrigin"><view class="drive-icon icon-return"></view></button>
+      </view>
     </view>
   </view>
 </view>

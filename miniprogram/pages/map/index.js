@@ -8,7 +8,8 @@ const simulation = require('./navigation/simulation');
 const replanning = require('./navigation/replanning');
 const guidance = require('./navigation/guidance');
 const voice = require('./navigation/voice');
-const { fenceLines } = require('./route-overlays');
+const { checkpointMarkers, fenceLines } = require('./route-overlays');
+const { routeDetails } = require('../../utils/navigation');
 
 Page({
   data:createPageState(),
@@ -29,12 +30,23 @@ Page({
     this.initializeVoice();
     this.updateControlInsets();
     this.setData({
+      allowRuralRoads:wx.getStorageSync?.('smartmap.allowRuralRoads') !== false,
       traffic:wx.getStorageSync?.('smartmap.traffic') !== false,
-      mapLines:fenceLines,
+      mapLines:fenceLines, markers:checkpointMarkers,
+    });
+  },
+  setScreenAwake(keepScreenOn) {
+    wx.setKeepScreenOn?.({
+      keepScreenOn,
+      fail:() => {
+        if (keepScreenOn && this.visible) wx.showToast?.({title:'无法保持亮屏，请检查系统设置', icon:'none'});
+      },
     });
   },
   onShow() {
     this.visible = true;
+    this.syncCameraLayer();
+    this.setScreenAwake(true);
     this.updateControlInsets();
     if (this.data.hasRoute && !this.data.navigating && !this.data.driverView && !this.data.overview) this.showDriverPreview();
     return this.resumeLiveNavigation();
@@ -49,9 +61,11 @@ Page({
   },
   onHide() {
     this.visible = false;
+    this.setScreenAwake(false);
     this.suspendNavigation();
   },
   onUnload() {
+    if (this.visible) this.setScreenAwake(false);
     this.searchToken = null;
     this.visible = false;
     this.unloaded = true;
@@ -59,12 +73,13 @@ Page({
     this.audio.destroy();
   },
   closeSheet() {
+    const menu = this.data.sheet === 'options';
     this.favoriteToken = null;
     this.searchSession = null;
     this.clearSuggestions();
     this.setData({sheet:'', focusSearch:false}, () => {
       if (this.data.driverView && this.data.following) this.setCameraOffset(true, true);
-      else if (this.data.hasRoute && !this.data.navigating && !this.starting) {
+      else if (!menu && this.data.hasRoute && !this.data.navigating && !this.starting) {
         if (this.data.overview) this.fitRoute();
         else this.showDriverPreview();
       }
@@ -73,13 +88,21 @@ Page({
   openOverview() {
     this.setData({sheet:''}, () => this.fitRoute());
   },
+  closeDriverOverview() {
+    this.setData({sheet:''}, () => this.showDriverPreview());
+  },
   replanFromOptions() {
     this.closeSheet();
     this.rerouteFromFix();
   },
   openSheet(event) {
-    if (event.currentTarget.dataset.sheet === 'favorites') this.initializeFavorites();
-    this.setData({sheet:event.currentTarget.dataset.sheet});
+    const {sheet} = event.currentTarget.dataset;
+    if (sheet === 'favorites') this.initializeFavorites();
+    if (sheet === 'details') {
+      this.setData({sheet, detailCue:routeDetails(this.route, this.navigationProgress ?? 0)});
+      return;
+    }
+    this.setData({sheet});
   },
   error(e) { this.setData({navigationFeedback:true, status:e.message || e.errMsg || '操作失败，请检查权限或网络后重试。'}); },
   settings() {wx.openSetting({});},

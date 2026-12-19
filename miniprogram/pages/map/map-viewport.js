@@ -1,6 +1,6 @@
 const { createRouteReplay } = require('../../engine/route-planner');
 
-const { uprightMarkers } = require('./route-overlays');
+const { uprightMarkers, vehicleMarker } = require('./route-overlays');
 
 const driverZoom = 17.5;
 
@@ -84,10 +84,12 @@ module.exports = {
     this.cameraOffsetToken = null;
     // The native map can retain the camera set by includePoints when its bound center has not changed.
     const rotation = (360 - bearing) % 360;
-    this.setData({overview:false, vehicleAnchor:50, showVehicleOverlay:true,
-      markers:uprightMarkers((this.routeMarkers || []).filter(marker => marker.id !== 1), rotation),
+    const start = replay.pointAt(0);
+    const signs = (this.routeMarkers || []).filter(marker => marker.id !== 1);
+    this.setData({overview:false, vehicleAnchor:50,
+      markers:[...uprightMarkers(signs, rotation), vehicleMarker(start, bearing)],
       mapInstanceKey:this.data.mapInstanceKey + 1,
-      ...this.driverViewAt(rotation), ...replay.pointAt(0),
+      ...this.driverViewAt(rotation), ...start,
     }, () => {
       if (this.route === route && this.data.driverView && !this.data.sheet && !this.data.navigating && !this.starting && !this.unloaded) {
         this.setCameraOffset(true, false, undefined, route);
@@ -110,20 +112,24 @@ module.exports = {
       });
     };
     this.setData({following:false, overview:true, driverView:false, zoom:16, mapRotation:0,
-      showVehicleOverlay:false,
-      markers:(this.data.navigating || this.starting) ? this.navigationMarkers(true, false, 0) : this.routeMarkers,
+      markers:(this.data.navigating || this.starting) ? this.navigationMarkers(true, 0) : this.routeMarkers,
     }, fit);
   },
   onMapRegionChange(event) {
     const cause = event.detail?.causedBy ?? event.causedBy;
     if (!['gesture', 'drag', 'scale'].includes(cause) || !this.route) return;
-    if (cause === 'scale' && this.data.showVehicleOverlay) return;
     const rotation = event.detail?.rotate ?? this.data.mapRotation ?? 0;
-    if (!this.data.following && !this.data.showVehicleOverlay && rotation === this.data.mapRotation) return;
-    const markers = this.data.navigating
-      ? this.navigationMarkers(this.data.overview, false, rotation)
-      : uprightMarkers(this.routeMarkers, rotation);
-    this.setData({following:false, showVehicleOverlay:false, mapRotation:rotation, markers});
+    if (rotation === this.data.mapRotation && (!this.data.following || cause === 'scale')) return;
+    let markers;
+    if (this.data.navigating) {
+      markers = this.navigationMarkers(this.data.overview, rotation);
+    } else {
+      const vehicle = this.data.markers.find(marker => marker.id === 3);
+      const signs = vehicle ? this.routeMarkers.filter(marker => marker.id !== 1) : this.routeMarkers;
+      markers = uprightMarkers(signs, rotation);
+      if (vehicle) markers = [...markers, vehicle];
+    }
+    this.setData({following:false, mapRotation:rotation, markers});
   },
   resumeFollowing() {
     if ((!this.data.navigating && !this.starting) || this.data.following) return;
@@ -132,11 +138,10 @@ module.exports = {
     const driverView = Number.isFinite(this.vehicleBearing) && !!this.navigationPosition;
     this.setData({
       following:true, overview:false, driverView, mapRotation,
-      ...(driverView ? {zoom:driverZoom} : {}),
-      showVehicleOverlay:Number.isFinite(this.vehicleBearing),
-      ...this.navigationPosition, markers:this.navigationMarkers(false, true, mapRotation),
+      ...(this.navigationPosition ? {zoom:driverZoom} : {}),
+      ...this.navigationPosition, markers:this.navigationMarkers(false, mapRotation),
     }, () => {
-      if (driverView) this.setCameraOffset(true, true);
+      if (this.navigationPosition && this.data.following && !this.unloaded) this.setCameraOffset(true, true);
     });
   },
   driverViewAt(mapRotation) {

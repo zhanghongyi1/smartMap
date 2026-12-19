@@ -1,17 +1,85 @@
+const {fetchComments} = require('../../utils/camera-comments');
 const { call, locationPermission } = require('../../utils/permissions');
 const localPlanner = require('../../utils/local-planner');
 const { parseCoordinates, resolvePlace } = require('../../utils/place-search');
-const { fenceLines, routeMarkers, routeLines } = require('./route-overlays');
+const { checkpointMarkers, fenceLines, routeMarkers, routeLines } = require('./route-overlays');
 
 const {planningHeading, usableFix, withMotion} = require('../../utils/navigation');
 const {roadBounds, updateRoads} = require('../../utils/road-updates');
+const {loadCameras, updateCameras} = require('../../utils/cameras');
 const fields = ['origin','destination'];
 const coordinate = p => p.longitude + ',' + p.latitude;
 
 module.exports = {
+  setRuralRoads(event) {
+    if (this.data.busy || this.data.navigating || this.data.hasRoute) return;
+    const allowRuralRoads = event.detail.value;
+    this.setData({allowRuralRoads});
+    try {
+      wx.setStorageSync('smartmap.allowRuralRoads', allowRuralRoads);
+    } catch (_) {
+      wx.showToast({title:'本次已生效，无法保存偏好', icon:'none'});
+    }
+  },
   resolveEndpoints() {
     return Promise.all(fields.map(field => this.selectedEndpoints?.[field]
       || resolvePlace(this.data[field], this.placeService?.resolve)));
+  },
+  onMarkerTap(event) {
+    // Camera IDs in camera-layer.wxs start at 1000000. Other pins use native callouts.
+    const index = Number(event.detail?.markerId ?? event.markerId) - 1000000;
+    if (!Number.isInteger(index) || index < 0) return;
+    const point = this.displayedCameras?.[index];
+    if (!point) return;
+    this.commentPoint = point;
+    return this.loadPointComments();
+  },
+  async loadPointComments() {
+    const point = this.commentPoint;
+    if (!point) return;
+    const token = this.commentToken = {};
+    const panel = {name:point.name.trim() || '未命名摄像头', tags:point.tags || '', comments:[]};
+    this.setData({commentPanel:{...panel,loading:true}});
+    try {
+      panel.comments = await fetchComments(point.id);
+    } catch (error) {
+      panel.failed = true;
+      panel.error = error.message || '评论加载失败';
+    }
+    if (!this.unloaded && token === this.commentToken) this.setData({commentPanel:panel});
+  },
+  closePointComments() {
+    this.commentPoint = this.commentToken = null;
+    this.setData({commentPanel:null});
+  },
+  async syncCameraLayer() {
+    const token = this.cameraLoadToken = {};
+    try {
+      const cameras = await loadCameras();
+      if (this.unloaded || token !== this.cameraLoadToken || this.displayedCameras === cameras) return;
+      // Transfer coordinates once per snapshot. Navigation only patches dynamic markers.
+      const cameraCoordinates = cameras.map(p => [p.longitude, p.latitude]);
+      this.setData({cameraCoordinates, cameraRevision:this.data.cameraRevision + 1});
+      this.displayedCameras = cameras;
+    } catch (error) {
+      if (!this.unloaded && token === this.cameraLoadToken) wx.showToast?.({title:error.message, icon:'none'});
+    }
+  },
+  async updateAvoidancePoints() {
+    if (this.data.busy || this.data.hasRoute || this.data.navigating || this.data.updatingRoads) return;
+    this.setData({busy:true, updatingPoints:true, pointUpdateStatus:'正在下载并校验北京避让点…'});
+    try {
+      const {total, count, outside, duplicates} = await updateCameras();
+      if (!this.unloaded) await this.syncCameraLayer();
+      const summary = [`收到 ${total} 条`, `已更新 ${count} 个避让点`];
+      if (outside) summary.push(`${outside} 条坐标超出范围`);
+      if (duplicates) summary.push(`${duplicates} 条编号重复`);
+      if (!this.unloaded) this.setData({pointUpdateStatus:summary.join('，') + '。'});
+    } catch (error) {
+      if (!this.unloaded) this.setData({pointUpdateStatus:error.message + ' 已保留原数据。'});
+    } finally {
+      if (!this.unloaded) this.setData({busy:false, updatingPoints:false});
+    }
   },
   async updateRoadNetwork() {
     if (this.data.updatingRoads || this.data.busy || this.data.navigating) return;
@@ -56,8 +124,8 @@ module.exports = {
   resetRoute(data) {
     this.route = null;
     this.routeAlternatives = null;
-    this.routeMarkers = [];
-    this.setData({hasRoute:false, showVehicleOverlay:false, driverView:false, mapRotation:0, routeOptions:[], laneText:'', mapLines:fenceLines, markers:[], ...data});
+    this.routeMarkers = checkpointMarkers;
+    this.setData({hasRoute:false, driverView:false, mapRotation:0, routeOptions:[], laneText:'', mapLines:fenceLines, markers:checkpointMarkers, ...data});
   },
   async locate() {
     if(this.data.busy || this.data.navigating || this.starting) return;
@@ -72,7 +140,7 @@ module.exports = {
       this.setEndpoint('origin', '当前位置', p);
       this.locatedOrigin = p;
       if (this.data.sheet === 'origin') this.closeSheet();
-      this.setData({latitude:p.latitude,longitude:p.longitude, markers:[{id:3, latitude:p.latitude, longitude:p.longitude, iconPath:'/assets/route-position.png', width:18, height:18, anchor:{x:0.5,y:0.5}}]});
+      this.setData({latitude:p.latitude,longitude:p.longitude, markers:[...checkpointMarkers, {id:3, latitude:p.latitude, longitude:p.longitude, iconPath:'/assets/route-position.png', width:18, height:18, anchor:{x:0.5,y:0.5}}]});
     }
     catch(e) { this.error(e); }
   },
@@ -98,6 +166,7 @@ module.exports = {
       this.resetRoute({status:'正在使用本地路网规划并复核点位…'});
       const solve = ([start,end]) => localPlanner.planRoute({
         origin:coordinate(start), destination:coordinate(end),
+        allowRuralRoads:this.data.allowRuralRoads !== false,
         originHeading:start === this.locatedOrigin ? planningHeading(start) : undefined,
       }, progress => {
         if (!this.visible) return;
@@ -148,14 +217,18 @@ module.exports = {
     this.showRoute(0);
   },
   selectRoute(event) {
-    if (!this.data.hasRoute || this.data.busy || this.data.navigating || this.data.starting) return;
+    if (!this.data.hasRoute || this.data.busy || this.data.navigating || this.replanToken) return;
     this.showRoute(Number(event.currentTarget.dataset.index));
   },
   showRoute(index) {
     const route = this.routeAlternatives[index];
     if (!route) return;
+    if (!this.displayedCameras) this.syncCameraLayer();
     this.setData({
+      ruralMeters:Math.ceil(route.ruralMeters || 0),
       selectedRoute:index, navigationFeedback:false, laneText:'',
+      routeMinutes:Math.max(1, Math.round(route.durationSeconds / 60)),
+      routeKilometers:(route.distanceMeters / 1000).toFixed(2),
       canReturn:!!this.departure && !this.returnTrip,
       reviewCount:route.reviewPoints?.length || 0,
       originGap:route.originGapMeters >= 80 ? Math.round(route.originGapMeters) : 0,

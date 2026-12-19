@@ -1,0 +1,106 @@
+{
+  "source": "© OpenStreetMap contributors",
+  "sourceUrl": "https://www.openstreetmap.org/copyright",
+  "license": "ODbL 1.0",
+  "coordinateSystem": "GCJ-02",
+  "description": "",
+  "coverage": {
+    "complete": false,
+    "scope": "",
+    "totalStationsInRegion": null,
+    "notice": ""
+  },
+  "count": 15,
+  "checkpoints": [
+    {
+      "osmNodeId": 14297064063,
+      "name": "1",
+      "longitude": 115.50352,
+      "latitude": 39.94482
+    },
+    {
+      "osmNodeId": 12565009657,
+      "name": "2",
+      "longitude": 116.728835,
+      "latitude": 39.638107
+    },
+    {
+      "osmNodeId": 6369346147,
+      "name": "3",
+      "longitude": 116.761148,
+      "latitude": 39.98953
+    },
+    {
+      "osmNodeId": 7631768442,
+      "name": "4",
+      "longitude": 116.758258,
+      "latitude": 40.006886
+    },
+    {
+      "osmNodeId": 9739773298,
+      "name": "5",
+      "longitude": 116.784605,
+      "latitude": 39.595098
+    },
+    {
+      "osmNodeId": 1406795835,
+      "name": "5",
+      "longitude": 116.768497,
+      "latitude": 39.937127
+    },
+    {
+      "osmNodeId": 9739681803,
+      "name": "6",
+      "longitude": 116.776724,
+      "latitude": 39.941832
+    },
+    {
+      "osmNodeId": 9739773295,
+      "name": "7",
+      "longitude": 116.819331,
+      "latitude": 39.619784
+    },
+    {
+      "osmNodeId": 5841016510,
+      "name": "8",
+      "longitude": 116.84956,
+      "latitude": 39.860324
+    },
+    {
+      "osmNodeId": 11738255021,
+      "name": "9",
+      "longitude": 116.88339,
+      "latitude": 39.682185
+    },
+    {
+      "osmNodeId": 8850247883,
+      "name": "10",
+      "longitude": 116.880279,
+      "latitude": 39.722318
+    },
+    {
+      "osmNodeId": 9739773287,
+      "name": "11",
+      "longitude": 116.884116,
+      "latitude": 39.711537
+    },
+    {
+      "osmNodeId": 8776648613,
+      "name": "12",
+      "longitude": 116.903506,
+      "latitude": 39.799982
+    },
+    {
+      "osmNodeId": 12805725035,
+      "name": "13",
+      "longitude": 116.91521,
+      "latitude": 39.743688
+    },
+    {
+      "osmNodeId": 2497279660,
+      "name": "14",
+      "longitude": 116.934855,
+      "latitude": 39.79405
+    }
+  ]
+}

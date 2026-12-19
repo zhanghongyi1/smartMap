@@ -3,6 +3,14 @@ const { createNavigation, usableFix, withMotion, meters, maxFixAge } = require('
 const { roadFence, monitorFence } = require('../../../utils/road-fence');
 
 module.exports = {
+  navigationAction() {
+    if (this.starting || this.data.busy) return;
+    if (this.data.navigating) {
+      this.resumeFollowing();
+      return;
+    }
+    return this.start();
+  },
   initializeNavigation() {
     this.checkFence = monitorFence(roadFence);
     this.locationListener = fix => this.handleLocationFix(fix);
@@ -44,18 +52,18 @@ module.exports = {
     if (cue.reroute && this.tripDestination && !outside) this.replan(this.latestFix, this.tripDestination);
   },
   async start() {
-    if (this.starting || this.data.busy || this.data.navigating || !this.route || !this.visible) return;
+    if (this.starting || this.data.busy || this.data.navigating || this.replanToken || !this.route || !this.visible) return;
     this.starting = true;
-    this.setData({starting:true, following:true, navigationFeedback:false, status:'正在开启前台定位…'});
     const token = this.startToken = {};
+    this.setData({starting:true, navigating:true, following:true, overview:false, driverView:false,
+      navigationFeedback:false, speedLabel:'—', trip:null, status:'正在开启前台定位…'});
     try {
       await locationPermission();
       if (this.startToken !== token) return;
       this.navigate = createNavigation(this.route);
       if (!await this.activateLocation(() => this.startToken === token)) return;
       this.setData({
-        mode:'live', navigating:true, status:'真实导航 · 等待可靠定位…', arrived:false,
-        trip:null, speedLabel:'—', offRoute:false, driverView:false, showVehicleOverlay:false,
+        mode:'live', status:'真实导航 · 等待可靠定位…', arrived:false, offRoute:false,
       });
       this.checkLiveOrigin = this.plannedLiveOrigin;
       this.watchForFix();
@@ -67,14 +75,13 @@ module.exports = {
       if (this.startToken === token) {
         this.stop();
         this.error(error);
+        this.showDriverPreview();
       }
     } finally {
-      this.starting = false;
-      if (!this.unloaded) this.setData({starting:false}, () => {
-        if (this.visible && !this.data.navigating && this.data.hasRoute && !this.data.overview && !this.data.driverView) {
-          this.showDriverPreview();
-        }
-      });
+      if (this.startToken === token) {
+        this.starting = false;
+        this.setData({starting:false});
+      }
     }
   },
   async activateLocation(isCurrent) {
@@ -106,6 +113,7 @@ module.exports = {
     }, maxFixAge);
   },
   stopNavigation() {
+    if (this.replanToken) return this.backToPlanning();
     this.stop();
     this.setData({status:'导航已停止', navigationFeedback:true}, () => this.showDriverPreview());
   },
@@ -118,6 +126,7 @@ module.exports = {
     }
   },
   stop() {
+    this.starting = false;
     this.startToken = null;
     this.pendingLiveFix = null;
     this.suspendedLive = false;
@@ -132,10 +141,11 @@ module.exports = {
     this.latestFix = null;
     this.resetNavigationPose();
     if (this.audio) this.audio.stop();
-    this.setData({mode:'', navigating:false, following:false, overview:false, driverView:false, zoom:16, mapRotation:0, laneText:'',
+    this.setData({mode:'', starting:false, navigating:false, following:false, overview:false, driverView:false, zoom:16, mapRotation:0, laneText:'',
+      currentRoad:'', ...(this.data.sheet === 'options' ? {sheet:''} : {}),
       markers:this.routeMarkers || [], arrived:false, offRoute:false, replanning:false, replanError:'', trip:null,
       simulationRunning:false, outsideFence:false,
-      returnWaiting:false, guidance:null, guidanceStatus:'', arrivalNotice:'', showVehicleOverlay:false});
+      returnWaiting:false, guidance:null, guidanceStatus:'', arrivalNotice:''});
   },
   async resumeLiveNavigation() {
     if (!this.suspendedLive) return;
@@ -147,6 +157,7 @@ module.exports = {
       if (this.startToken !== token) return;
       this.stop();
       this.error(error);
+      this.showDriverPreview();
     }
   },
   suspendNavigation() {

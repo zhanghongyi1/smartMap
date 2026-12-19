@@ -8,6 +8,7 @@
 .maneuver-road { font-size: 13px; color: #ffffffbb; }
 .maneuver-status { display: flex; flex-direction: column; justify-content: center; min-height: 65px; font-size: 22px; font-weight: 700; }
 .fence-warning { display: block; color: #ffccaf; font-size: 13px; margin-top: 5px; }
+.lane-alert { display: block; margin-top: 7px; color: #ffda75; font-size: 18px; line-height: 1.3; font-weight: 700; }
 .lane-recommendation { font-size: 20px; margin-top: 9px; }
 .lanes, .junction-branches { display: flex; gap: 4px; margin-top: 9px; }
 .lanes { gap: 1px; background: #ffffff3d; overflow: hidden; border-radius: 9px; }
@@ -35,6 +36,7 @@
 .back-left { transform: rotate(-135deg); }
 .back-right { transform: rotate(135deg); }
 @media (max-height: 680px), (max-width: 340px) {
+  .lane-alert { font-size: 15px; }
   .maneuver-distance { font-size: 38px; }
   .maneuver-direction, .lane-recommendation { font-size: 17px; }
   .navigation-guidance { padding: 8px 12px; }

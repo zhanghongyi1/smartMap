@@ -7,6 +7,8 @@ module.exports = () => ({
   longitude:116.272825,
   polylines:[],
   markers:[],
+  cameraCoordinates:[],
+  cameraRevision:0,
   busy:false,
   hasRoute:false,
   navigating:false,
@@ -26,5 +28,6 @@ module.exports = () => ({
   sheet:'',
   controlsTop:72,
   headerHeight:48,
+  allowRuralRoads:true,
   traffic:true,
 });

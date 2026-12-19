@@ -11,7 +11,7 @@ def build_engine(root):
     worker.mkdir(exist_ok=True)
     for name in ['route-planner','local-road-router']:
         s=(root/f'{name}.mjs').read_text();names=re.findall(r'^export (?:async )?(?:function|class|const) (\w+)',s,re.M)
-        s=s.replace("import { createPointReviewer } from './route-planner.mjs';","const { createPointReviewer } = require('./route-planner');")
+        s=s.replace("import { createPointReviewer, roadLevel } from './route-planner.mjs';","const { createPointReviewer, roadLevel } = require('./route-planner');")
         s=re.sub(r'^export ', '',s,flags=re.M)
         # Array.at is unavailable on some supported WeChat JS engines.
         s=re.sub(r'(\b\w+)\.at\(-1\)',r'\1[\1.length - 1]',s)

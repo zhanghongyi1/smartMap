@@ -9,7 +9,7 @@ module.exports = {
     else this.setData({status:'真实导航 · 等待可靠定位后重新规划。'});
   },
   async returnToOrigin() {
-    if (!this.departure || this.returnTrip || this.replanToken || !this.data.navigating) return;
+    if (!this.departure || this.returnTrip || this.replanToken || this.starting || this.data.busy || !this.route) return;
     if (this.data.mode === 'live' && !usableFix(this.latestFix)) {
       if (this.data.returnWaiting) {
         this.returnFixToken = null;
@@ -35,14 +35,16 @@ module.exports = {
       return;
     }
     const from = this.data.mode === 'live' ? this.latestFix : this.tripDestination;
-    if (from) this.replan(from, this.departure, true);
+    if (from) return this.replan(from, this.departure, true);
   },
   async replan(from, to, returning = false) {
-    if (!to || this.replanToken || !this.data.navigating) return;
+    const preview = !this.data.navigating;
+    if (!to || this.replanToken || (preview && (!returning || !this.data.hasRoute))) return;
     const token = this.replanToken = {};
     const live = this.data.mode === 'live';
     const wasRunning = this.data.simulationRunning;
-    if (!live) this.pauseSimulation();
+    if (this.data.mode === 'simulation') this.pauseSimulation();
+    if (live && returning) this.audio?.stop();
     const origin = `${from.longitude},${from.latitude}`;
     const destination = `${to.longitude},${to.latitude}`;
     const originName = live ? '当前位置' : this.data.destination;
@@ -50,7 +52,8 @@ module.exports = {
       status:returning ? '正在规划返航路线…' : '正在从当前位置重新规划避让路线…'});
     try {
       if (live && !returning) this.speak('reroute');
-      const route = await localPlanner.planRoute({origin, destination, originHeading:live ? planningHeading(from) : undefined});
+      const route = await localPlanner.planRoute({origin, destination, allowRuralRoads:this.data.allowRuralRoads !== false,
+        originHeading:live ? planningHeading(from) : undefined});
       if (this.replanToken !== token) return;
       if (live && !this.locationRequested && !await this.activateLocation(() => this.replanToken === token)) return;
       this.returnTrip ||= returning;
@@ -60,6 +63,7 @@ module.exports = {
       this.resetNavigationPose();
       this.setData({origin:originName, destination:to.name, trip:null, offRoute:false, arrived:false});
       this.applyRoute(route, origin, destination);
+      if (preview) return;
       if (live) {
         this.navigate = createNavigation(this.route);
         const cue = this.navigate(from);
@@ -69,7 +73,8 @@ module.exports = {
       } else {
         this.simulation = createSimulation(this.route);
         this.simulationElapsed = 0;
-        this.playSimulation();
+        const frame = createSimulation(this.route)(0, 1);
+        this.updateNavigation(frame.position, {...frame, audio:undefined}, {initialView:{simulationRunning:false}});
         if (this.data.overview) this.fitRoute();
       }
     } catch (error) {

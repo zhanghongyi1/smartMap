@@ -1,3 +1,4 @@
+const {withUnpackDirectory} = require('./unpack-directory');
 // Named GCJ-02 anchors used by the local planner.
 const places = [
   ['窦店服务区', 116.08072369518449, 39.62902784473903],
@@ -8,18 +9,36 @@ const places = [
 ];
 const normalize = value => value.normalize('NFKC').trim()
   .replace(/(^|[^0-9])([1-9])区/g, (_,prefix,digit) => prefix + '零一二三四五六七八九'[digit] + '区').replace(/^北京(?:市)?(?=.{2})/, '').replace(/[\s·－–—-]+/g, '').toLowerCase();
+// Only fold qualifiers immediately before 检查站. Keep directional names distinct.
+function stationKey(key) {
+  if (!key.endsWith('检查站')) return '';
+  const stem = key.replace(/(?:公安|综合)*检查站$/, '')
+    .replace(/^(?:东城|西城|朝阳|海淀|丰台|石景山|门头沟|房山|通州|顺义|昌平|大兴|怀柔|平谷|密云|延庆)区/, '');
+  return stem.length >= 2 ? stem : '';
+}
+
+function stationMatch(stem, key) {
+  if (!stem) return false;
+  const other = stationKey(key);
+  if (!other) return false;
+  const longer = stem.length > other.length ? stem : other;
+  const shorter = stem.length > other.length ? other : stem;
+  return longer === shorter || (longer.endsWith(shorter)
+    && /(?:高速公路|高速|国道|省道)$/.test(longer.slice(0, -shorter.length)));
+}
+
+const stationPlaces = require('./checkpoints').map(([id,name,longitude,latitude]) =>
+  ({id:'station-'+id, name, longitude, latitude, kind:'检查站', key:normalize(name)}));
+
 const namedPlaces = places.map(([name, longitude, latitude], id) =>
   ({id, name, longitude, latitude, kind:'地点', key:normalize(name)}));
 let roadIndex;
 let placeIndex;
 async function unpackPlaces() {
   const data = await require.async('../search-data/places.js');
-  const fs = wx.getFileSystemManager();
-  const run = (method, options) => new Promise((success,fail) => fs[method]({...options,success,fail}));
   const dirPath = wx.env.USER_DATA_PATH + '/smartmap-place-index';
   const filePath = dirPath + '/places.zip';
-  await run('mkdir',{dirPath,recursive:true});
-  try {
+  return withUnpackDirectory(dirPath, async run => {
     await run('writeFile',{filePath,data,encoding:'base64'});
     await run('unzip',{zipFilePath:filePath,targetPath:dirPath});
     const file = await run('readFile',{filePath:dirPath+'/places.json',encoding:'utf8'});
@@ -29,9 +48,7 @@ async function unpackPlaces() {
       row.push(normalize(row[0]),normalize(row[4]));
     }
     return rows;
-  } finally {
-    try { await run('rmdir',{dirPath,recursive:true}); } catch (_) {}
-  }
+  });
 }
 
 function loadPlaces() {
@@ -70,10 +87,12 @@ function parseCoordinates(value) {
 async function searchPlaces(value) {
   const query = normalize(value);
   if (!query || parseCoordinates(value)) return [];
+  const station = stationKey(query);
   const groups = [[],[],[],[],[]];
   const tokens = value.trim().split(/\s+/).map(normalize).filter(Boolean);
   function rank(key, address = '') {
     if (key === query) return 0;
+    if (stationMatch(station, key)) return 1;
     if (key.startsWith(query)) return 1;
     if (key.includes(query)) return 2;
     if (address.includes(query)) return 3;
@@ -85,6 +104,7 @@ async function searchPlaces(value) {
     if (group >= 0) groups[group].push(entry);
   }
   namedPlaces.forEach(addMatch);
+  stationPlaces.forEach(addMatch);
   const [roads,places] = await Promise.allSettled([Promise.resolve().then(loadRoadIndex),loadPlaces()]);
   if (places.status === 'fulfilled') {
     places.value.forEach(([name,x,y,kind,address,key,addressKey],i) => {
@@ -94,7 +114,7 @@ async function searchPlaces(value) {
     });
   }
   if (roads.status === 'fulfilled') roads.value.forEach(addMatch);
-  const matches = uniquePlaces(groups.flat());
+  const matches = uniqueStationResults(groups.flat(), station);
   if (!matches.length && roads.status === 'rejected') throw Error('道路索引加载失败，请检查网络后重试。');
   if (!matches.length && places.status === 'rejected') throw Error('地点索引加载失败，请检查网络和存储空间后重试。');
   return matches;
@@ -122,9 +142,26 @@ function uniquePlaces(places, coordinatesOnly = false) {
   });
 }
 
+function uniqueStationResults(places, station) {
+  const results = uniquePlaces(places);
+  if (!station) return results;
+  // The POI index and map layer may label separate gates of the same facility.
+  const accepted = [];
+  return results.filter(place => {
+    const key = normalize(place.name);
+    if (!stationMatch(station, key)) return true;
+    if (accepted.some(other => stationMatch(stationKey(key), other.key)
+      && Math.hypot((place.latitude-other.latitude)*111195, (place.longitude-other.longitude)*85000) < 350)) return false;
+    accepted.push({...place,key});
+    return true;
+  });
+}
+
 function searchHistory(recent, value) {
   const keyword = value.normalize('NFKC').trim().toLowerCase();
-  return recent.filter(place => place.name.normalize('NFKC').toLowerCase().includes(keyword));
+  const station = stationKey(normalize(value));
+  return recent.filter(place => place.name.normalize('NFKC').toLowerCase().includes(keyword)
+    || (station && stationMatch(station, normalize(place.name))));
 }
 
 function createSuggestionSearch({local = searchPlaces, remote, now = Date.now,
@@ -143,11 +180,23 @@ function createSuggestionSearch({local = searchPlaces, remote, now = Date.now,
       if (!isCurrent()) return null;
       requestAt = now();
       try {
-        const online = uniquePlaces(await remote(value)).slice(0,8)
+        const station = stationKey(normalize(value));
+        const candidates = uniqueStationResults(await remote(value), station);
+        let includedLocal = false;
+        if (station) {
+          const score = place => stationMatch(station, normalize(place.name)) ? 1 : 0;
+          candidates.sort((a,b) => score(b) - score(a));
+          if (candidates.length && !score(candidates[0])) {
+            const fallback = stationPlaces.filter(place => stationMatch(station, place.key));
+            includedLocal = fallback.length > 0;
+            candidates.unshift(...fallback);
+          }
+        }
+        const online = (includedLocal ? uniquePlaces(candidates) : candidates).slice(0,8)
           .map(place => ({...place, id:place.id ?? coordinateKey(place)}));
         if (!isCurrent()) return null;
         if (online.length) {
-          const result = {places:online, remoteFailed:false};
+          const result = {places:online, remoteFailed:false, ...(includedLocal ? {local:true} : {})};
           if (cache.size >= 20) cache.delete(cache.keys().next().value);
           cache.set(key, result);
           return result;

@@ -15,9 +15,25 @@
   </view>
   <view wx:elif="{{sheet === 'details'}}" class="group">
     <view class="group-title">{{origin}} → {{destination}}</view>
-    <view class="empty">{{routeOptions[selectedRoute]}} · 已通过避让复核 · {{usingUpdatedRoads ? '更新路网' : '内置路网'}}</view>
+    <view class="empty">{{routeOptions[selectedRoute]}} · 已复核避让点 · {{usingUpdatedRoads ? '更新路网' : '内置路网'}}</view>
+    <view class="empty">检查站仅作地图标注，未纳入路线复核。未标注不代表沿途没有检查站，请以现场指示为准。</view>
     <view wx:if="{{originGap}}" class="empty">起点距可接入道路直线约 {{originGap}} 米</view>
     <view wx:if="{{destinationGap}}" class="empty">驾车终点距目的地直线约 {{destinationGap}} 米</view>
+    <view class="detail-guidance">
+      <block wx:if="{{detailCue.maneuver}}">
+        <view class="detail-instruction">{{detailCue.maneuver.meters}} 米后{{detailCue.maneuver.instruction}}</view>
+        <text wx:if="{{detailCue.maneuver.road}}">{{detailCue.maneuver.road}}</text>
+      </block>
+      <view wx:else class="detail-instruction">{{arrived ? '已到达' : '沿路线行驶'}}</view>
+      <view wx:if="{{detailCue.laneText}}">前方 {{detailCue.junctionMeters}} 米 · {{detailCue.laneText}}</view>
+      <block wx:elif="{{detailCue.branches.length}}">
+        <view>前方 {{detailCue.junctionMeters}} 米路口 · {{detailCue.branches.length}} 条可驶出道路</view>
+        <view class="detail-branches">
+          <text wx:for="{{detailCue.branches}}" wx:key="index" class="{{item.selected ? 'selected' : ''}}">{{item.direction}}</text>
+        </view>
+      </block>
+      <view wx:if="{{detailCue.signalMeters}}">前方 {{detailCue.signalMeters}} 米有信号灯</view>
+    </view>
     <view wx:for="{{routeTurns}}" wx:key="distance" class="list-action">{{item.distance}} 米 · {{item.direction}} {{item.roadName}}</view>
   </view>
   <view wx:elif="{{sheet === 'review'}}" class="group">
@@ -25,6 +41,8 @@
   </view>
   <view wx:else class="group">
     <block wx:if="{{sheet === 'options'}}">
+      <button wx:if="{{!navigating && overview}}" class="list-action" bindtap="closeDriverOverview">司机视角</button>
+      <button wx:elif="{{!navigating}}" class="list-action" bindtap="openOverview">全程概览</button>
       <block wx:if="{{navigating}}">
         <view wx:if="{{currentRoad}}" class="group-title">{{currentRoad}}</view>
         <button wx:if="{{following}}" class="list-action" bindtap="openOverview">全程概览</button>
@@ -33,7 +51,7 @@
       </block>
       <button class="list-action" bindtap="saveFavorite" disabled="{{replanning}}">☆ 加入常用路线</button>
       <button class="list-action" bindtap="toggleTraffic">{{traffic ? '关闭路况' : '显示路况'}}</button>
-      <picker class="list-action" range="{{['1 倍','5 倍','15 倍']}}" value="{{simulationRate === 1 ? 0 : simulationRate === 5 ? 1 : 2}}" bindchange="setSimulationRate">模拟速度 · {{simulationRate}} 倍</picker>
+      <picker wx:if="{{mode !== 'live'}}" class="list-action" range="{{['1 倍','5 倍','15 倍']}}" value="{{simulationRate === 1 ? 0 : simulationRate === 5 ? 1 : 2}}" bindchange="setSimulationRate">模拟速度 · {{simulationRate}} 倍</picker>
       <button wx:if="{{reviewCount}}" class="list-action" bindtap="showReview">点位复核 · {{reviewCount}} 个</button>
       <button class="list-action" bindtap="exportRoute">导出路线 JSON</button>
       <view wx:if="{{replanError}}" class="address-error">{{replanError}}</view>
@@ -41,6 +59,13 @@
     <button class="list-action" bindtap="toggleVoice">{{voice ? '关闭语音播报' : '开启语音并试听'}}</button>
     <picker class="list-action" range="{{['较慢','正常','较快']}}" value="{{voiceRate === 0.8 ? 0 : voiceRate === 1 ? 1 : 2}}" bindchange="setVoiceRate">语音速度 · {{voiceRate === 0.8 ? '较慢' : voiceRate === 1 ? '正常' : '较快'}}</picker>
     <block wx:if="{{sheet === 'settings'}}">
+      <label class="list-action rural-setting">
+        <text>允许乡村道路</text>
+        <switch checked="{{allowRuralRoads}}" bindchange="setRuralRoads" color="#1256bd" disabled="{{busy || navigating || hasRoute}}" />
+      </label>
+      <view class="empty">按道路编号和名称识别乡道、村道。路宽和路面信息可能不全，请以现场标志为准。</view>
+      <button class="list-action" bindtap="updateAvoidancePoints" loading="{{updatingPoints}}" disabled="{{updatingRoads || busy || navigating || hasRoute}}">更新避让点位</button>
+      <view wx:if="{{pointUpdateStatus}}" class="empty">{{pointUpdateStatus}}</view>
       <button class="list-action" bindtap="updateRoadNetwork" disabled="{{updatingRoads || busy || navigating}}">更新起终点周边路网</button>
       <view wx:if="{{roadUpdateStatus}}" class="empty">{{roadUpdateStatus}}</view>
       <button class="list-action" bindtap="settings">定位权限</button>

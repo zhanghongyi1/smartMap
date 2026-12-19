@@ -1,4 +1,4 @@
-<view wx:if="{{navigating && !sheet}}" class="navigation-guidance" style="margin-top:{{controlsTop + 5}}px">
+<view wx:if="{{navigating && (!sheet || sheet === 'options')}}" class="navigation-guidance" style="margin-top:{{controlsTop + 5}}px">
   <view wx:if="{{guidance.maneuver && !replanning}}" class="maneuver" aria-label="前方 {{guidance.maneuver.distance}} {{guidance.maneuver.unit}} {{guidance.maneuver.instruction}}">
     <view class="maneuver-arrow"><view class="turn-symbol {{guidance.maneuver.arrow}}"></view></view>
     <view class="maneuver-instruction">
@@ -12,6 +12,7 @@
   </view>
   <text wx:if="{{outsideFence}}" class="fence-warning">已驶出本地路网覆盖范围</text>
   <block wx:if="{{!replanning}}">
+    <text wx:if="{{guidance.prepareLeft}}" class="lane-alert" aria-live="polite">下个路口左转，请提前安全变道</text>
     <text wx:if="{{guidance.recommended}}" class="lane-recommendation">走左起第 {{guidance.recommended}} 车道</text>
     <view wx:if="{{guidance.lanes.length}}" class="lanes" aria-label="{{guidance.laneText}}">
       <view wx:for="{{guidance.lanes}}" wx:key="number" class="lane {{item.selected ? 'recommended' : ''}}">

@@ -1,6 +1,6 @@
 const {parseCoordinates, coordinateKey} = require('../../utils/place-search');
 const {verifyCameras, verifiedRoutes} = require('../../utils/route-validation');
-const {loadCameras} = require('../../utils/cameras');
+const {loadAvoidancePoints} = require('../../utils/cameras');
 const {call} = require('../../utils/permissions');
 
 const storageKey = 'smartmap.favorites';
@@ -52,7 +52,7 @@ module.exports = {
     const savedAt = Date.now();
     const date = new Date(savedAt);
     const file = 'smartmap-route-' + savedAt + '-' + Math.floor(Math.random()*1e9) + '.json';
-    const item = {key, origin, destination, coordinates, savedAt, file,
+    const item = {key, origin, destination, coordinates, savedAt, file, ruralMeters:this.route.ruralMeters,
       date:date.getFullYear() + '年' + (date.getMonth()+1) + '月' + date.getDate() + '日',
       distance:(this.route.distanceMeters / 1000).toFixed(1)};
     let previous, favorites;
@@ -91,10 +91,10 @@ module.exports = {
     const item = this.data.favorites[event.currentTarget.dataset.index];
     if (!item || this.data.busy || this.data.navigating) return;
     let saved;
-    if (item.file) {
+    if (item.file && (this.data.allowRuralRoads !== false || item.ruralMeters === 0)) {
       const token = this.favoriteToken = {};
       try {
-        const cameras = await loadCameras();
+        const cameras = await loadAvoidancePoints();
         if (this.favoriteToken !== token || this.unloaded || this.data.favorites[event.currentTarget.dataset.index] !== item) return;
         saved = restore(item, cameras);
       }
@@ -107,7 +107,7 @@ module.exports = {
     this.setEndpoint('origin', item.origin, start);
     this.setEndpoint('destination', item.destination, end);
     this.closeSheet();
-    // The old index stored only two coordinates.
+    // Replan legacy or incompatible favorites under the current road preference.
     if (!saved) return this.plan();
     this.departure = {...start,name:item.origin};
     this.tripDestination = {...end,name:item.destination};
