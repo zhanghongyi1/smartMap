@@ -1,0 +1,100 @@
+{
+  "lazyCodeLoading": "requiredComponents",
+  "workers": "workers",
+  "pages": [
+    "pages/map/index"
+  ],
+  "window": {
+    "navigationBarTitleText": "SmartMap 路线规划",
+    "navigationBarBackgroundColor": "#143c38",
+    "navigationBarTextStyle": "white"
+  },
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于您主动开启的当前位置及前台路线引导"
+    }
+  },
+  "requiredPrivateInfos": [
+    "getLocation",
+    "startLocationUpdate",
+    "onLocationChange"
+  ],
+  "style": "v2",
+  "subpackages": [
+    {
+      "root": "road-data/p0",
+      "name": "roads0",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p1",
+      "name": "roads1",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p2",
+      "name": "roads2",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p3",
+      "name": "roads3",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p4",
+      "name": "roads4",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p5",
+      "name": "roads5",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p6",
+      "name": "roads6",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p7",
+      "name": "roads7",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "road-data/p8",
+      "name": "roads8",
+      "pages": [
+        "index"
+      ]
+    },
+    {
+      "root": "point-data",
+      "name": "routePoints",
+      "pages": ["index"]
+    },
+    {
+      "root": "search-data",
+      "name": "roadSearch",
+      "pages": [
+        "index"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+<template name="placeResult">
+  <view class="search-result-row">
+    <button class="result" data-index="{{rowIndex}}" data-key="{{fromHistory ? item.key : ''}}" bindtap="selectSearchResult">
+      <image class="ui-icon result-pin" src="/assets/ui-pin.png" mode="aspectFit" />
+      <view class="result-name">{{item.name}}
+        <text wx:if="{{matched}}">最近使用</text>
+        <text wx:elif="{{!fromHistory && item.address && item.address !== item.name}}">{{item.address}}</text>
+        <text wx:elif="{{!fromHistory && (item.district || item.city)}}">{{item.district || item.city}}</text>
+      </view>
+    </button>
+    <button wx:if="{{field === 'destination'}}" class="result-action" data-index="{{rowIndex}}" data-key="{{fromHistory ? item.key : ''}}"
+      data-plan="{{true}}" aria-label="到这去，{{item.name}}" bindtap="selectSearchResult">
+      <image class="ui-icon" src="/assets/ui-directions.png" mode="aspectFit" /><text>到这去</text>
+    </button>
+  </view>
+</template>

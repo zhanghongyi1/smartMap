@@ -1,0 +1,41 @@
+<view wx:if="{{navigating && (!sheet || sheet === 'options')}}" class="navigation-guidance" bindtap="repeatGuidance" style="margin-top:{{guidanceTop}}px">
+  <view wx:if="{{guidanceRow || (guidance.ahead && !replanning)}}" class="road-ahead" style="min-height:{{guidanceRow}}px; margin-right:{{guidanceRight}}px">
+    <text class="road-current">{{replanning ? '重新规划' : currentRoad ? '沿' + currentRoad + '行驶' : '前方路线'}}</text>
+    <text wx:if="{{voice && guidance.replayable && !replanning}}" class="road-replay">点按重播</text>
+  </view>
+  <view wx:if="{{guidance.maneuver && !replanning}}" class="maneuver" aria-label="前方 {{guidance.maneuver.distance}} {{guidance.maneuver.unit}} {{guidance.maneuver.instruction}} {{guidance.ahead.road}}">
+    <view class="maneuver-arrow"><view class="turn-symbol {{guidance.maneuver.arrow}}"></view></view>
+    <view class="maneuver-instruction">
+      <view><text class="maneuver-distance">{{guidance.maneuver.distance}}</text><text class="maneuver-unit">{{guidance.maneuver.unit}}</text></view>
+      <text class="maneuver-direction">{{guidance.maneuver.instruction}}</text>
+      <text wx:if="{{guidance.ahead.road}}" class="maneuver-road target-road">{{guidance.ahead.road}}</text>
+    </view>
+  </view>
+  <view wx:else class="maneuver-status" aria-live="polite">
+    <text>{{replanning || !guidance ? status : guidance.ahead ? '距驾车终点约 ' + guidance.ahead.remaining : guidanceStatus}}</text>
+    <text wx:if="{{awaitingDeparture && guidance && !replanning}}" class="maneuver-road">{{guidance.startGap >= 12 ? '距驾车起点直线约 ' + guidance.startGap + ' 米' : '确认行驶方向后自动开始引导'}}</text>
+    <text wx:if="{{arrivalNotice && !replanning}}" class="maneuver-road">{{arrivalNotice}}</text>
+  </view>
+  <text wx:if="{{outsideFence}}" class="fence-warning">已驶出本地路网覆盖范围</text>
+  <text wx:if="{{trafficWarning && !outsideFence}}" class="fence-warning">{{trafficWarning}}</text>
+  <block wx:if="{{!replanning}}">
+    <text wx:if="{{guidance.crossing}}" class="road-crossing">{{guidance.crossing}}</text>
+    <text wx:elif="{{guidance.ahead.junction && guidance.maneuver.meters <= 600}}" class="road-crossing">{{guidance.ahead.junction}}</text>
+    <text wx:if="{{guidance.ahead.after}}" class="next-turn">{{guidance.ahead.after}}</text>
+    <text wx:if="{{guidance.laneAlert && !guidance.recommended}}" class="lane-alert" aria-live="polite">{{guidance.laneAlert}}</text>
+    <text wx:if="{{guidance.caption}}" class="lane-recommendation">{{guidance.laneDistance}}{{guidance.caption}}</text>
+    <view wx:if="{{guidance.lanes.length && !guidance.branches.length}}" class="lanes" aria-label="{{guidance.laneText}}">
+      <view wx:for="{{guidance.lanes}}" wx:key="number" class="lane {{item.selected ? 'recommended' : ''}}">
+        <view class="lane-arrows">
+          <view wx:for="{{item.arrows}}" wx:for-item="arrow" wx:key="*this" class="turn-symbol {{arrow}}"></view>
+        </view><text class="lane-number">{{item.number}}</text>
+      </view>
+    </view>
+    <view wx:elif="{{guidance.branches.length}}" class="junction-branches">
+      <view wx:for="{{guidance.branches}}" wx:key="id" class="branch {{item.selected ? 'recommended' : ''}}" aria-label="{{item.direction}}"><view class="turn-symbol {{item.arrow}}"></view></view>
+    </view>
+    <view wx:if="{{guidance.signalMeters}}" class="signal-guidance">
+      <view class="traffic-light"><view></view><view></view><view></view></view>信号灯 · {{guidance.signalMeters}} 米{{guidance.signalAction ? "处" + guidance.signalAction : ""}}
+    </view>
+  </block>
+</view>

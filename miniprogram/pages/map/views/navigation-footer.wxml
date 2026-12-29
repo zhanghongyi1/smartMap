@@ -1,0 +1,27 @@
+<view wx:if="{{navigating && (!sheet || sheet === 'options')}}" class="bottom preview-bottom navigation-footer">
+  <view class="drive-card">
+    <view wx:if="{{replanError}}" class="address-error" aria-live="polite">{{replanError}}</view>
+    <view class="trip-estimate">
+      <text>{{trip ? trip.distance + ' · ' + trip.minutes + ' 分' : awaitingDeparture ? '等待接入驾车路线' : '等待行程进度'}}</text>
+      <text class="trip-eta">{{trip.eta ? '预计 ' + trip.eta + ' 到达' : '—'}}</text>
+    </view>
+    <view class="drive-controls">
+      <button class="drive-control" aria-label="退出导航" bindtap="stopNavigation"><view class="drive-icon icon-exit"></view></button>
+      <view class="speed-badge">
+        <text>{{speedLabel}}</text><text class="speed-unit">{{mode === 'simulation' ? '模拟 km/h' : 'km/h'}}</text>
+      </view>
+      <button wx:if="{{canReturn}}" class="drive-control" disabled="{{starting || replanning}}" bindtap="returnToOrigin"
+        aria-label="{{returnWaiting ? '取消等待定位返航' : '一键返航'}}">
+        <view class="drive-icon {{returnWaiting ? 'icon-exit' : 'icon-return'}}"></view>
+      </button>
+      <button class="drive-control" disabled="{{starting}}" aria-label="导航设置" data-sheet="options" bindtap="openSheet"><view class="drive-icon icon-sliders"></view></button>
+    </view>
+    <button wx:if="{{!following}}" class="drive-primary resume-navigation" bindtap="navigationAction" disabled="{{starting || busy}}">
+      <view class="drive-icon icon-follow"></view><text>继续导航</text>
+    </button>
+    <button wx:if="{{mode === 'simulation'}}" class="drive-primary" bindtap="toggleSimulation" disabled="{{replanning}}">
+      <view class="drive-icon {{simulationRunning ? 'icon-pause' : 'icon-play'}}"></view>
+      <text>{{simulationRunning ? '暂停模拟' : arrived ? '再开一遍' : '继续模拟'}}</text>
+    </button>
+  </view>
+</view>

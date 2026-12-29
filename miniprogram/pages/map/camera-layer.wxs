@@ -1,0 +1,31 @@
+// Keep the static layer in the view while route and vehicle markers change.
+var revision = -1;
+var pins = [];
+var pinRotation = 0;
+// Preview and guidance append the vehicle after the route signs. Only draw
+// its arrow once, outside the native map, while the camera tracks the car.
+function hasDriverArrow(markers, driverView) {
+  if (!driverView || !markers.length) return false;
+  var last = markers[markers.length - 1];
+  return last.id === 3 && last.iconPath === '/assets/route-vehicle.png';
+}
+function combine(coordinates, version, markers, driverView, mapRotation) {
+  // Counter-rotate only the avoidance pins. Their bottom tip stays on the coordinate.
+  var rotate = (360 - (mapRotation || 0) % 360) % 360;
+  if (revision !== version) {
+    pins = [];
+    for (var i = 0; i < coordinates.length; i++) {
+      pins.push({
+        id:1000000 + i, longitude:coordinates[i][0], latitude:coordinates[i][1],
+        iconPath:'/assets/route-end.png', width:14, height:20, rotate:rotate,
+        anchor:{x:0.5, y:0.97}, zIndex:1
+      });
+    }
+    revision = version;
+  } else if (pinRotation !== rotate) {
+    for (var j = 0; j < pins.length; j++) pins[j].rotate = rotate;
+  }
+  pinRotation = rotate;
+  return pins.concat(hasDriverArrow(markers, driverView) ? markers.slice(0, markers.length - 1) : markers);
+}
+module.exports = {combine:combine, hasDriverArrow:hasDriverArrow};

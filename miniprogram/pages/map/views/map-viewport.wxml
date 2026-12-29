@@ -1,0 +1,14 @@
+<view class="map-viewport" hidden="{{sheet && sheet !== 'options'}}">
+  <map wx:for="{{[mapInstanceKey]}}" wx:key="*this" id="routeMap" class="route-map" latitude="{{latitude}}" longitude="{{longitude}}"
+    scale="{{zoom || 16}}" rotate="{{mapRotation || 0}}" skew="{{0}}" enable-overlooking="{{false}}"
+    polyline="{{mapLines}}" markers="{{cameraLayer.combine(cameraCoordinates, cameraRevision, markers, driverView, mapRotation)}}" enable-traffic="{{hasRoute && traffic}}"
+    enable-3D enable-rotate="{{!driverView}}" bindmarkertap="onMarkerTap" bindregionchange="onMapRegionChange" />
+  <image wx:if="{{cameraLayer.hasDriverArrow(markers, driverView)}}" class="driver-arrow"
+    src="/assets/route-vehicle.png" style="top: {{vehicleAnchor || 50}}%;" />
+</view>
+<view wx:if="{{navigating && (!sheet || sheet === 'options')}}" class="progress-space">
+  <view class="trip-progress" aria-label="路线进度 {{trip.percent || 0}}%">
+    <view class="trip-completed" style="height:{{trip.percent || 0}}%"></view>
+    <view class="trip-position" style="bottom:{{trip.percent || 0}}%"></view>
+  </view>
+</view>

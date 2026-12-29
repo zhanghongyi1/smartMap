@@ -1,0 +1,46 @@
+<view wx:if="{{hasRoute && !navigating && (!sheet || sheet === 'options')}}" class="bottom preview-bottom">
+  <view class="card">
+    <view class="summary">
+      <text>{{origin}} → {{destination}}</text>
+      <button data-sheet="details" bindtap="openSheet">路线详情</button>
+    </view>
+    <view wx:if="{{routeOptions.length > 1}}" class="choices">
+      <button wx:for="{{routeOptions}}" wx:key="id" class="choice {{index === selectedRoute ? 'selected' : ''}}"
+        disabled="{{busy || replanning}}" data-index="{{index}}" bindtap="selectRoute">
+        <view class="choice-title">
+          <image class="ui-icon" src="/assets/ui-{{index === selectedRoute ? 'selected' : 'unselected'}}.png" mode="aspectFit" />
+          <text>{{fromFavorite ? '常用路线' : item.label}}</text>
+        </view>
+        <text>{{item.summary}}</text>
+      </button>
+    </view>
+    <view class="route-facts">
+      <block wx:if="{{routeOptions.length === 1}}">
+        <text class="route-time">约 {{routeMinutes}} 分钟</text><text>{{routeKilometers}} 公里</text>
+      </block>
+      <text class="verified">已复核避让点</text>
+      <text wx:if="{{congestionDelay}}">已计入本机估算拥堵延时 {{congestionDelay}}</text>
+    </view>
+    <view wx:if="{{replanning || navigationFeedback}}" class="guidance" aria-live="polite">{{status}}</view>
+    <view class="departure-row">
+      <view class="departure-caption">
+        <text>驾车起点{{firstRoad ? ' · ' + firstRoad : ''}}</text>
+        <text wx:if="{{originGap}}" class="guidance">距所选位置直线约 {{originGap}} 米</text>
+      </view>
+      <button class="choose-exit" bindtap="chooseExit" disabled="{{busy || replanning}}">更换出口</button>
+    </view>
+    <view wx:if="{{destinationGap}}" class="guidance">驾车终点距目的地约 {{destinationGap}} 米</view>
+    <view wx:if="{{replanError}}" class="address-error" aria-live="polite">{{replanError}}</view>
+    <view class="actions">
+      <button class="primary navigation-action" bindtap="navigationAction" disabled="{{replanning || busy}}">
+        <view class="drive-icon icon-follow"></view><text>开始导航</text>
+      </button>
+      <view class="secondary-actions">
+        <button class="simulate" bindtap="startSimulation" disabled="{{replanning || busy}}">
+          <image class="ui-icon" src="/assets/ui-play.png" mode="aspectFit" /><text>模拟开车</text>
+        </button>
+        <button wx:if="{{canReturn}}" class="drive-control" aria-label="一键返航" disabled="{{replanning || busy}}" bindtap="returnToOrigin"><view class="drive-icon icon-return"></view></button>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,80 @@
+.navigation-guidance { position: relative; z-index: 2; flex: none; margin: 0 10px 4px; padding: 7px 14px 10px; border-radius: 21px; background: linear-gradient(135deg,#142b4f,#0a212b); color: white; box-shadow: inset 0 0 0 1px #ffffff29, 0 6px 12px #0000002e; }
+.road-ahead { display:flex; align-items:center; gap:7px; margin-bottom:3px; font-size:15px; color:#b8d9ef; }
+.road-current, .road-crossing, .next-turn { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.road-replay { margin-left:auto; flex:none; color:#8fcfff; font-size:13px; }
+.road-crossing { display:block; font-size:15px; color:#9fe7d6; margin-top:6px; }
+.maneuver { display: flex; align-items: center; gap: 14px; min-height: 65px; }
+.maneuver-arrow { display: flex; align-items: center; justify-content: center; flex: 0 0 58px; height: 58px; border-radius: 14px; background: #75c7ff21; }
+.maneuver-instruction { flex: 1; min-width: 0; }
+.maneuver-distance { font-size: 50px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.maneuver-unit { margin-left: 6px; color: #ffffffa6; font-size: 20px; font-weight: 700; }
+.maneuver-direction, .lane-recommendation { display: block; font-size: 22px; line-height: 1.2; margin-top: 1px; font-weight: 700; }
+.maneuver-road { font-size: 13px; color: #ffffffbb; }
+.target-road { display: block; margin-top: 4px; font-size: 16px; color: #fff; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.next-turn { display: block; margin-top: 6px; font-size: 16px; color: #d6eeff; }
+.maneuver-status { display: flex; flex-direction: column; justify-content: center; min-height: 65px; font-size: 22px; font-weight: 700; }
+.fence-warning { display: block; color: #ffccaf; font-size: 13px; margin-top: 5px; }
+.lane-alert { display: block; margin-top: 7px; color: #ffda75; font-size: 18px; line-height: 1.3; font-weight: 700; }
+.lane-recommendation { font-size: 16px; margin-top: 7px; }
+.lanes, .junction-branches { display: flex; gap: 4px; margin-top: 9px; }
+.lanes { gap: 0; background: #1f303d; overflow: hidden; border-radius: 9px; }
+.lane-recommendation + .lanes, .lanes + .signal-guidance, .junction-branches + .signal-guidance { margin-top: 5px; }
+.lane { display: flex; flex: 1; min-width: 0; flex-direction: column; align-items: center; justify-content: center; min-height: 47px; gap: 3px; color: #ffffffcc; background: #1f303d; }
+.lane + .lane { border-left: 1px dashed #ffffffb8; }
+.lane-arrows { display: flex; justify-content: center; width: 100%; height: 21px; gap: 1px; }
+.lane-number { font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.branch { padding: 6px; border-radius: 9px; background: #ffffff12; }
+.branch.recommended { background: #1256bd; }
+.lane.recommended { color: white; background: #178259; }
+.signal-guidance { display: flex; align-items: center; gap: 7px; margin-top: 9px; color: #ffffffad; font-size: 17px; font-weight: 600; }
+.traffic-light { display: flex; flex-direction: column; gap: 1px; padding: 2px; background: #000c; border-radius: 3px; }
+.traffic-light view { width: 5px; height: 5px; border-radius: 50%; background: #ffcc00; }
+.traffic-light view:first-child { background: #ff453a; }
+.traffic-light view:last-child { background: #30d158; }
+.turn-symbol { width: 19px; height: 100%; min-width: 0; background: center / contain no-repeat; }
+.branch .turn-symbol { width: 15px; height: 15px; }
+.lane:not(.recommended) .turn-symbol, .branch:not(.recommended) .turn-symbol { opacity: .65; }
+.maneuver-arrow .turn-symbol { width: 36px; height: 36px; }
+.turn-left, .merge-right { transform: scaleX(-1); }
+.slight-left { transform: rotate(-45deg); }
+.slight-right { transform: rotate(45deg); }
+.back-left { transform: rotate(-135deg); }
+.back-right { transform: rotate(135deg); }
+@media (max-height: 680px), (max-width: 340px) {
+  .lane-alert { font-size: 15px; }
+  .maneuver-distance { font-size: 38px; }
+  .maneuver-direction, .lane-recommendation { font-size: 17px; }
+  .navigation-guidance { padding: 5px 10px 7px; }
+  .road-ahead, .road-crossing, .next-turn { font-size: 13px; }
+  .road-replay { font-size: 12px; }
+  .maneuver { gap: 9px; }
+  .maneuver-arrow { flex-basis: 46px; height: 46px; }
+  .lane { min-height: 38px; }
+}
+.turn-right, .turn-left { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M7%2028V16Q7%2010%2013%2010H27M20%203L27%2010L20%2017%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.maneuver-arrow .turn-right, .maneuver-arrow .turn-left { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M7%2028V16Q7%2010%2013%2010H27M20%203L27%2010L20%2017%22%20stroke%3D%22%2375c7ff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.turn-up, .slight-left, .slight-right, .back-left, .back-right { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M16%2028V4M6%2014L16%204L26%2014%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.maneuver-arrow .turn-up, .maneuver-arrow .slight-left, .maneuver-arrow .slight-right, .maneuver-arrow .back-left, .maneuver-arrow .back-right { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M16%2028V4M6%2014L16%204L26%2014%22%20stroke%3D%22%2375c7ff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.turn-back { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M26%2027V13A10%2010%200%200%200%206%2013V22M1.5%2017L6%2022L11%2017%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.maneuver-arrow .turn-back { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M26%2027V13A10%2010%200%200%200%206%2013V22M1.5%2017L6%2022L11%2017%22%20stroke%3D%22%2375c7ff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.turn-circle { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M26%2012A11%2011%200%201%200%2026%2021M26%204V12H18%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.maneuver-arrow .turn-circle { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M26%2012A11%2011%200%201%200%2026%2021M26%204V12H18%22%20stroke%3D%22%2375c7ff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.turn-sign { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M14%205V29M4%209H22L29%2015L22%2021H4Z%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.maneuver-arrow .turn-sign { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M14%205V29M4%209H22L29%2015L22%2021H4Z%22%20stroke%3D%22%2375c7ff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.merge-left { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M12%2028V4M4%2012L12%204L20%2012M28%2028C28%2019%2012%2022%2012%2014%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.maneuver-arrow .merge-left { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M12%2028V4M4%2012L12%204L20%2012M28%2028C28%2019%2012%2022%2012%2014%22%20stroke%3D%22%2375c7ff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.turn-none { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M6%2016H26%22%20stroke%3D%22%23ffffff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+.maneuver-arrow .turn-none { background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cpath%20d%3D%22M6%2016H26%22%20stroke%3D%22%2375c7ff%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%20fill%3D%22none%22/%3E%3C/svg%3E"); }
+
+@media (max-height: 610px) {
+  .maneuver { min-height: 46px; gap: 7px; }
+  .maneuver-instruction { display: grid; grid-template-columns: max-content minmax(0,1fr); column-gap: 8px; align-items: center; }
+  .maneuver-instruction > view { grid-row: 1 / span 2; }
+  .maneuver-distance { font-size: 31px; }
+  .maneuver-unit { margin-left: 3px; font-size: 14px; }
+  .maneuver-direction, .lane-recommendation { font-size: 16px; }
+  .road-crossing, .next-turn, .target-road, .lane-recommendation, .signal-guidance { margin-top: 3px; }
+  .target-road, .signal-guidance { font-size: 14px; }
+  .lane { min-height: 34px; gap: 0; }
+  .lane-arrows { height: 18px; }
+}

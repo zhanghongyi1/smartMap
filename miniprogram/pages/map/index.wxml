@@ -1,0 +1,11 @@
+<wxs module="cameraLayer" src="./camera-layer.wxs" />
+<view class="page {{hasRoute ? 'preview' : 'planner'}} {{navigating ? 'driving' : ''}}">
+  <include src="./views/route-header.wxml" />
+  <include src="./views/navigation-guidance.wxml" />
+  <include src="./views/map-viewport.wxml" />
+  <include src="./views/planner-panel.wxml" />
+  <include src="./views/route-panel.wxml" />
+  <include src="./views/navigation-footer.wxml" />
+  <include src="./views/sheet.wxml" />
+  <include src="./views/point-comments.wxml" />
+</view>
