@@ -1,5 +1,4 @@
-// Frontage roads can have their own ref (e.g. S216 on G6辅路). Match their
-// names to the main road's mapped name or one of its route numbers.
+// A frontage can carry a different ref. Pair by its name, not its own ref.
 const frontageSuffix = /[（(]?(?:辅路|辅道)[）)]?$/;
 const maxSeparation = 80;
 const minAlignment = Math.cos(30 * Math.PI / 180);
@@ -11,9 +10,29 @@ function roadKind(name, highway) {
 }
 
 function roadStem(name) {
-  const stem = name.replace(/\s+/g, '').replace(frontageSuffix, '').replace(/主路$/, '')
-    .replace(/高速(?:公路)?$/, '');
-  return /^(?:G6京藏|京藏|八达岭)$/.test(stem) ? 'G6' : stem;
+  return name.replace(/\s+/g, '').replace(frontageSuffix, '').replace(/主路$/, '');
+}
+
+function mainRoadNames(main) {
+  const names = new Set([roadStem(main.name)]);
+  if (typeof main.ref === 'string') for (const ref of main.ref.split(';')) names.add(ref.trim());
+  return names;
+}
+
+// An explicit 主辅路 label can identify a main way whose name omits 主路.
+function matchesFrontageName(main, side) {
+  const name = roadStem(side.name);
+  return !!name && mainRoadNames(main).has(name);
+}
+
+// Decide once per way. Direct point matches are independent of this rule.
+function canLinkFrontage(tags, name) {
+  if (/^(motorway|trunk)$|_link$/.test(tags.highway) || tags.expressway === 'yes' || tags.ramp === 'yes'
+      || tags.layer > 0 || (tags.bridge && tags.bridge !== 'no')) return false;
+  const stem = roadStem(name);
+  if (/高速|快速路|高架|匝道|^[东西南北]?[二三四五六]环(?:[东西南北中]?路)?$/.test(stem)) return false;
+  // Keep ordinary three-digit routes such as G107 and S216.
+  return !/(?:^|;)\s*[GS](?:\d{1,2}|\d{4})\s*(?:;|$)/i.test(stem + ';' + (tags.ref || ''));
 }
 
 // Project both ends onto the main road's axis. The common interval must
@@ -45,7 +64,7 @@ function overlaps(main, side) {
 function forEachRestrictedFrontage(edges, isRestricted, include) {
   const byName = new Map();
   for (const edge of edges) {
-    if (edge.kind !== 'side' || !edge.oneWay) continue;
+    if (edge.kind !== 'side' || !edge.oneWay || !edge.canLink) continue;
     const name = roadStem(edge.name);
     if (!name) continue;
     if (!byName.has(name)) byName.set(name, []);
@@ -54,11 +73,9 @@ function forEachRestrictedFrontage(edges, isRestricted, include) {
   if (!byName.size) return;
   const candidates = new Map();
   for (const main of edges) {
-    if (main.kind === 'side' || main.highway.endsWith('_link') || (!main.name && !main.ref)) continue;
+    if (main.kind === 'side' || !main.canLink || (!main.name && !main.ref)) continue;
     if (!candidates.has(main.way)) {
-      const names = new Set([roadStem(main.name)]);
-      if (typeof main.ref === 'string') for (const ref of main.ref.split(';')) names.add(ref.trim());
-      const groups = [...names].map(name => byName.get(name)).filter(Boolean);
+      const groups = [...mainRoadNames(main)].map(name => byName.get(name)).filter(Boolean);
       candidates.set(main.way, groups);
     }
     const groups = candidates.get(main.way);
@@ -69,4 +86,4 @@ function forEachRestrictedFrontage(edges, isRestricted, include) {
   }
 }
 
-module.exports = {roadKind, forEachRestrictedFrontage};
+module.exports = { roadKind, matchesFrontageName, canLinkFrontage, forEachRestrictedFrontage };

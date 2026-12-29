@@ -69,12 +69,12 @@ final class RouteEngine: @unchecked Sendable {
             self.context = context
             installBridge(in: context)
             try SharedJS.install(["engine/route-planner", "engine/frontage", "engine/local-road-router", "utils/road-ahead",
-                                  "utils/road-manifest", "utils/route-validation", "utils/spoken-guidance",
+                                  "utils/road-manifest", "utils/junctions", "utils/route-validation", "utils/spoken-guidance",
                                   "guide-voice/index", "utils/departure", "utils/road-weights",
-                                  "utils/navigation", "utils/matches-departure", "ios-junctions"], in: context)
-            context.evaluateScript("Object.assign(globalThis, modules['local-road-router'], modules['route-validation'], modules['matches-departure'], modules['ios-junctions'])")
+                                  "utils/navigation", "utils/matches-departure"], in: context)
+            context.evaluateScript("Object.assign(globalThis, modules['local-road-router'], modules['route-validation'], modules['matches-departure'])")
             try Self.load("route-export", exports: ["exportCustomRoute"], in: context)
-            try Self.load("ios-routing", imports: ["routeFromTileFiles", "routeOnLocalRoads", "maxRouteChoices", "matchesDeparture", "verifyCameras", "verifiedRoutes", "exportCustomRoute", "createJunctionIndex"],
+            try Self.load("ios-routing", imports: ["routeFromTileFiles", "routeOnLocalRoads", "maxRouteChoices", "matchesDeparture", "verifyCameras", "verifiedRoutes", "exportCustomRoute"],
                      exports: ["planForIOS", "resolveEndpointsForIOS"], in: context)
             let run = context.evaluateScript("""
                 (input, key, resolvesOnly) => (resolvesOnly ? resolveEndpointsForIOS : planForIOS)(input, key)

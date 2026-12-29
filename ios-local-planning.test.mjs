@@ -100,11 +100,16 @@ test('Longyueyuan to Lenovo east campus returns four ranked local routes', async
   assert.ok(result.alternatives.every((r,i,a) => !i || r.durationSeconds >= a[i-1].durationSeconds));
   assert.deepEqual(result.route, result.alternatives[0].route);
   assert.ok(result.alternatives.every(c => c.blockerCount === 0));
-  // Previously used G6 frontage segments at the 14.1 km and 9.25 km closures.
-  const restricted = new Set(['242307927:269422663:13742213081','1534209617:6488326433:610850315',
-    '1531850516:12535478455:13961570787']);
+  // The two G6 main-road closures do not exclude these frontage segments.
+  const frontages = ['242307927:269422663:13742213081','1534209617:6488326433:610850315',
+    '1531850516:12535478455:13961570787'];
+  for (const edge of frontages) {
+    assert.ok(result.alternatives.some(option=>option.directedEdges.includes(edge)),edge);
+  }
   for (const option of result.alternatives) {
-    assert.ok(!option.directedEdges.some(key=>restricted.has(key)));
+    assert.ok(!option.points.some(point=>point.matched));
+    assert.ok(!option.directedEdges.includes('127693585:237546888:4711340630'));
+    assert.ok(!option.directedEdges.includes('127693587:4712765534:610849414'));
   }
   assert.notDeepEqual(result.alternatives[0].route.coordinates, result.alternatives[1].route.coordinates);
   assert.equal(result.route.source, 'local');
@@ -125,7 +130,7 @@ test('iOS rejoins through an open downstream ramp only when it improves the rema
     node(1,0),node(2,1000),node(3,3000),node(4,7500),node(5,26000),
     node(12,1000,45),node(13,3000,45),node(14,7500,45),
     road(101,[1,2,3,4,5],'长途主路','motorway',90,'no'),
-    // This is an independent parallel route. The matched frontage cannot be a bypass.
+    // Compare an unrelated parallel road with a same-name one-way frontage.
     road(102,[12,13,14,5],'滨河路辅路','primary',45,'no'),
     road(110,[2,12],'','motorway_link',36,'no'),road(111,[13,3]),road(112,[14,4]),
   ];
@@ -150,8 +155,10 @@ test('iOS rejoins through an open downstream ramp only when it improves the rema
     }
     return result;
   }
-  await assert.rejects(plan({sameRoad:true}),/未找到通过点位复核的本地路线/);
   const first = await plan();
+  const viaFrontage = await plan({sameRoad:true});
+  assert.deepEqual(viaFrontage.directedEdges,first.directedEdges);
+  assert.ok(viaFrontage.roadNames.includes('长途辅路'));
   assert.deepEqual(first.directedEdges,['101:1:2','110:2:12','102:12:13','111:13:3','101:3:4','101:4:5']);
   assert.ok(first.junctions.some(j=>j.connection?.direction==='汇入主路'));
   for (const options of [{edgeWeights:{'101:3:4':3}},{restricted:true},{second:true}]) {

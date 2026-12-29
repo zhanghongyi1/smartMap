@@ -245,12 +245,12 @@ function prepareRoadGraph(elements, cameras, convert) {
   for (const node of elements) {
     if (node.type === 'node') points.set(node.id, { id: node.id, ...convert(node), tags: node.tags ?? {} });
   }
-  let level, ref;
+  let level, ref, canLink;
   function addEdge(from, to, way, name, kind, highway, speed, forward, laneCount, laneDirections, oneWay) {
     if (!from || !to) return;
     const meters = distance(from, to);
     if (meters < .05) return;
-    const edge = { from, to, way, name, kind, highway, meters, forward, oneWay, level, ref,
+    const edge = { from, to, way, name, kind, highway, meters, forward, oneWay, level, ref, canLink,
       seconds: meters / speed * 3.6, physicalFrom: from.id, physicalTo: to.id, laneCount, laneDirections };
     if (!edges.has(from.id)) edges.set(from.id, []);
     edges.get(from.id).push(edge);
@@ -267,6 +267,7 @@ function prepareRoadGraph(elements, cameras, convert) {
     const kind = frontage.roadKind(name, tags.highway);
     level = [tags.layer ?? 0, tags.bridge || '', tags.tunnel || ''].join('/');
     ref = tags.ref;
+    canLink = frontage.canLinkFrontage(tags, name);
     const speed = Number(tags.maxspeed) || (/motorway|trunk/.test(tags.highway) ? 65 : /primary|secondary/.test(tags.highway) ? 40 : 25);
     const isOneWay = !['no', '0', 'false'].includes(oneWay);
     const forward = directionLaneData(tags, true, isOneWay);

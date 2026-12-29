@@ -49,7 +49,7 @@ try {
       const other = ios.alternatives[index];
       console.log(origin,destination,index,other.distanceMeters.toFixed(2),other.durationSeconds.toFixed(2));
       for(const key of ['coordinates','directedEdges','roadNames','roadClasses','roadLaneCounts','turns','junctions',
-        'trafficSignals','segmentSeconds','durationSeconds','distanceMeters','congestionSeconds']) {
+        'trafficSignals','segmentSeconds','durationSeconds','distanceMeters','congestionSeconds','networkRevision','guidanceSteps']) {
         const value = key === 'coordinates' ? other.route.coordinates : other[key];
         assert.equal(JSON.stringify(value)===JSON.stringify(route[key]),true,origin+' #'+index+' '+key);
       }

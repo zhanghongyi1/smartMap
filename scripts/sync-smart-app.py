@@ -1,18 +1,31 @@
 """Vendor the exact platform-neutral smart-app modules and offline indexes into the iOS target."""
 from pathlib import Path
 from road_metadata import write_metadata
-import base64, gzip, io, json, subprocess, sys, zipfile
+import argparse, base64, gzip, io, json, subprocess, zipfile
 root = Path(__file__).resolve().parents[1]
-rev = subprocess.check_output(['git','rev-parse','--verify',(sys.argv[1] if len(sys.argv)>1 else 'smart-app')+'^{commit}'],cwd=root,text=True).strip()
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('ref', nargs='?', default='smart-app')
+parser.add_argument('--routing-only', action='store_true', help='Update routing and validation without replacing native navigation adaptations or offline data')
+args = parser.parse_args()
+rev = subprocess.check_output(['git','rev-parse','--verify',args.ref+'^{commit}'],cwd=root,text=True).strip()
 def read(path):
     return subprocess.check_output(['git','show',rev+':'+path],cwd=root)
 def write(path, data):
     path = root / path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
+# Keep the router, its frontage policy and the validation dependencies together.
+routing = ('engine/route-planner', 'engine/frontage', 'engine/local-road-router',
+           'utils/junctions', 'utils/route-validation')
+modules = {name:read('miniprogram/'+name+'.js') for name in routing}
 write_metadata(root)
-for module in ['engine/route-planner','engine/local-road-router','guide-voice/index',
-               *('utils/'+name for name in ('route-validation','road-weights','navigation','departure',
+for name, data in modules.items():
+    write('shared/'+name+'.js',data)
+if args.routing_only:
+    write('shared/revision.txt',(rev+'\n').encode())
+    raise SystemExit(0)
+for module in ['guide-voice/index',
+               *('utils/'+name for name in ('road-weights','navigation','departure',
                   'road-ahead','spoken-guidance','camera-comments','permissions'))]:
     write('shared/'+module+'.js',read('miniprogram/'+module+'.js'))
 def index(name):

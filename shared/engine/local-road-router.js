@@ -1,5 +1,5 @@
 const { createPointReviewer } = require('./route-planner');
-const { roadKind, forEachRestrictedFrontage } = require('./frontage');
+const { roadKind, canLinkFrontage, matchesFrontageName, forEachRestrictedFrontage } = require('./frontage');
 
 const metersPerDegree = 111195;
 const publicValues = new Set(['yes', 'designated', 'permissive', 'official']);
@@ -420,7 +420,16 @@ function anchors(choices, directions, both, kind) {
   });
   const selected = new Map();
   const add = c => { if (c) selected.set(c.edge.section,c.edge); };
-  const groups = kind === 'both' ? ['main','side'].map(k=>sorted.filter(c=>c.edge.kind===k)).filter(g=>g.length) : [];
+  const groups = [];
+  if (kind === 'both') {
+    const sides = sorted.filter(c => c.edge.kind === 'side');
+    let mains = sorted.filter(c => c.edge.kind === 'main');
+    if (!mains.length && sides.length) {
+      mains = sorted.filter(c => c.edge.kind === 'unknown' && matchesFrontageName(c.edge, sides[0].edge));
+    }
+    if (mains.length) groups.push(mains);
+    if (sides.length) groups.push(sides);
+  }
   for (const group of groups.length ? groups : [sorted]) {
     const nearest = group[0];
     const sameRoad = c => {
@@ -494,7 +503,9 @@ function selectSections({choices, directions, both, kind}) {
   }
   // The reverse main section is a precaution for the main road only.
   // An opposite fallback when no heading matched cannot close a frontage.
-  const frontageSources = aligned.length && kind !== 'side' ? seeds : [];
+  // A section can continue past the end of an expressway tag.
+  const frontageSources = aligned.length && kind !== 'side'
+    ? seeds.filter(edge => edge.canLink && edge.kind !== 'side') : [];
   return {targets:[...selected.values()], frontageSources};
 }
 
@@ -512,10 +523,10 @@ function includePairedLinks(camera, info, targets) {
   if (!pairs) return;
   for (const main of targets.slice()) {
     const way = pairs.get(main.way);
-    if (!way || targets.some(edge => edge.way === way)) continue;
+    if (!way || !main.canLink || main.highway !== 'secondary' || targets.some(edge => edge.way === way)) continue;
     const dir = bearing(main.from,main.to);
     const link = info.choices.find(c => c.edge.way === way && !c.edge.name &&
-      c.edge.highway === main.highway + '_link' && c.edge.level === main.level &&
+      c.edge.highway === 'secondary_link' && c.edge.level === main.level &&
       c.edge.oneWay && c.fraction > 0 && c.fraction < 1 && Math.abs(turnAngle(dir,c.angle)) < 30);
     if (link) targets.push(link.edge);
   }
@@ -605,13 +616,16 @@ function prepareRoadGraph(elements, cameras, convert) {
   for (const node of elements) {
     if (node.type === 'node') points.set(node.id, { id: node.id, ...convert(node), tags: node.tags ?? {} });
   }
-  let level, ref, minSecondsPerMeter = Infinity;
+  // Keep signs with the cached graph so a worker can return just the ways
+  // used by each candidate, including on a cache hit with no tile reads.
+  const guidanceWays = new Map();
+  let level, ref, canLink, minSecondsPerMeter = Infinity;
   function addEdge(from, to, way, name, kind, highway, speed, forward, laneCount, laneDirections, oneWay) {
     if (!from || !to) return;
     const meters = distance(from, to);
     if (meters < .05) return;
     minSecondsPerMeter = Math.min(minSecondsPerMeter, 3.6 / speed);
-    const edge = { from, to, way, name, kind, highway, meters, forward, oneWay, level, ref,
+    const edge = { from, to, way, name, kind, highway, meters, forward, oneWay, level, ref, canLink,
       seconds: meters / speed * 3.6, physicalFrom: from.id, physicalTo: to.id, laneCount, laneDirections };
     if (!edges.has(from.id)) edges.set(from.id, []);
     edges.get(from.id).push(edge);
@@ -630,6 +644,9 @@ function prepareRoadGraph(elements, cameras, convert) {
     const speed = Number.isFinite(limit) && limit > 0 ? limit : (/motorway|trunk/.test(tags.highway) ? 65 : /primary|secondary/.test(tags.highway) ? 40 : 25);
     level = [tags.layer ?? 0, tags.bridge || '', tags.tunnel || ''].join('/');
     ref = tags.ref;
+    canLink = canLinkFrontage(tags, name);
+    const directional = tags['destination:forward'] || tags['destination:backward'];
+    guidanceWays.set(id, {type, id, tags, nodes:directional ? nodes : undefined});
     const isOneWay = !['no', '0', 'false'].includes(oneWay);
     const forward = directionLaneData(tags, true, isOneWay);
     const backward = directionLaneData(tags, false, isOneWay);
@@ -653,7 +670,7 @@ function prepareRoadGraph(elements, cameras, convert) {
     bounds.south = Math.min(bounds.south, node.latitude);
     bounds.north = Math.max(bounds.north, node.latitude);
   }
-  const graph = { points, edges, roadNodes, rules, physicalEdges, bounds, minSecondsPerMeter, snaps:new Map() };
+  const graph = { points, edges, roadNodes, rules, physicalEdges, guidanceWays, bounds, minSecondsPerMeter, snaps:new Map() };
   graph.sections = buildSections(graph);
   attachAvoidance(graph,cameras);
   return graph;
@@ -962,7 +979,11 @@ function searchRoads(origin, destination, {
     return seconds;
   });
   const distanceMeters = path.reduce((sum, edge) => sum + edge.meters, 0);
-  return { route, blockers, points:reviewPoints, junctions, trafficSignals, distanceMeters,
+  const guidanceElements = [...new Set(path.map(edge => graph.guidanceWays.get(edge.way)))];
+  for (const {from} of path) {
+    if (from.tags.highway === 'motorway_junction') guidanceElements.push({type:'node',id:from.id,tags:from.tags});
+  }
+  return { route, blockers, points:reviewPoints, junctions, guidanceElements, trafficSignals, distanceMeters,
     baseSegmentSeconds: path.map(edge => edge.seconds), weightsActive: !!weights, congestionSeconds,
     durationSeconds, segmentSeconds,
     originGapMeters: distance(origin, coordinates[0]), destinationGapMeters: distance(destination, coordinates[coordinates.length - 1]),

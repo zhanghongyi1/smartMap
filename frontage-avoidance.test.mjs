@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
 import { routeOnLocalRoads as ios, routeFromTileFiles, toGcj02 } from './shared/engine/local-road-router.js';
 import { verifyCameras, verifiedRoutes } from './shared/utils/route-validation.js';
 import { routeOnLocalRoads as web } from './local-road-router.mjs';
@@ -97,9 +99,25 @@ for (const [platform,solve] of [['iOS',ios],['Web',web]]) {
     assert.ok(solveSide(1400,1100,-50).route);
   });
 
-  test(platform+' pairs plain names and motorway numbers without blocking a crossing or distant road',()=>{
-    for (const [main,side,ref] of [['北清路','北清路辅路'],['京藏高速','G6辅路'],
-      ['京港澳高速公路','G4辅路','G107;G4'],['国科西路','国科西路（辅道）']]) {
+  test(platform+' expressway closures allow parallel frontages unless independently restricted',()=>{
+    for (const [main,side,ref] of [['京藏高速','G6辅路'],['京港澳高速公路','G4辅路','G107;G4'],
+      ['京开高速主路','京开高速辅路','G106'],['京承高速','京承高速（辅道）'],['G6','G6辅路'],
+      ['北五环','北五环辅路','S50'],['六环路','六环路辅路','G4501;G45']]) {
+      // Some downloaded ways have a highway name or number but no motorway tag.
+      const roads = corridor(main,side,{ref});
+      const pin = {...closure,name:main,tags:'东西双向'};
+      const result = solve(roads,[pin],point(0),point(1000),options);
+      assert.ok(result.route?.roadNames.includes(side),main);
+      assert.ok(!result.route.roadNames.includes(main));
+      if (solve===ios) assert.equal(verifiedRoutes(result,verifyCameras([pin])).length,result.alternatives.length);
+      const own = {...closure,id:'B',name:side,...point(300,45),tags:'辅路 西向东'};
+      assert.equal(solve(roads,[pin,own],point(0),point(1000),options).reason,'NO_CLEAR_CONNECTED_ROUTE');
+    }
+  });
+
+  test(platform+' pairs ordinary names and road numbers without blocking a crossing or distant road',()=>{
+    for (const [main,side,ref] of [['北清路','北清路辅路'],['京深路','G107辅路','G107'],['示例省道','S216辅路','S216'],
+      ['国科西路','国科西路（辅道）']]) {
       const roads = corridor(main,side,{ref});
       const cameras = [{...closure,name:main,tags:'东西双向'}];
       assert.equal(solve(roads,cameras,point(0),point(1000),options).reason,'NO_CLEAR_CONNECTED_ROUTE');
@@ -108,6 +126,48 @@ for (const [platform,solve] of [['iOS',ios],['Web',web]]) {
         way(130,[51,52,53],side,{oneway:'yes'})];
       assert.ok(solve([...roads,...extra],cameras,point(600,-150),point(1000,150),options).route);
     }
+  });
+
+  test(platform+' express roads, elevated roads and ramps never share a frontage restriction',()=>{
+    for (const [name,main,side={}] of [
+      ['滨河路',{highway:'motorway'}],['滨河路',{highway:'trunk'}],['滨河路',{expressway:'yes'}],['滨河快速路',{}],['北三环东路',{}],
+      ['滨河高架路',{}],['滨河路',{bridge:'viaduct'},{bridge:'viaduct'}],
+      ['滨河路',{bridge:'yes'},{bridge:'yes'}],['滨河路',{layer:1},{layer:1}],
+      ['滨河路',{highway:'motorway_link'}],['滨河路',{highway:'trunk_link'}],
+      ['滨河路',{ramp:'yes'}],['滨河匝道',{}],
+      ['滨河路',{},{highway:'trunk'}],['滨河路',{},{highway:'primary_link'}],
+      ['滨河路',{},{highway:'motorway_link'}],['滨河路',{},{expressway:'yes'}],
+    ]) {
+      const roads = [
+        node(1,0),node(2,1000),way(100,[1,2],name+'主路',{oneway:'yes',...main}),
+        node(11,0,45),node(12,1000,45),way(101,[11,12],name+'辅路',{oneway:'yes',...side}),
+      ];
+      const plan = (points,y)=>solve(roads,points,point(200,y),point(800,y),options);
+      const pin={...closure,name,tags:'主路 西向东'};
+      const own={...closure,id:'B',name,...point(300,45),tags:'辅路 西向东'};
+      const desc=JSON.stringify([name,main,side]);
+      assert.equal(plan([pin],0).reason,'NO_CLEAR_CONNECTED_ROUTE',desc);
+      const open=plan([pin],45);
+      assert.ok(open.route,desc);
+      if (solve===ios) {
+        assert.deepEqual(open.route.directedEdges,['101:11:12'],desc);
+        assert.equal(verifiedRoutes(open,verifyCameras([pin])).length,1,desc);
+      }
+      assert.equal(plan([pin,own],45).reason,'NO_CLEAR_CONNECTED_ROUTE',desc);
+      assert.ok(plan([own],0).route,desc);
+    }
+  });
+
+  test(platform+' an expressway pin cannot reach a frontage through a same-name ordinary continuation',()=>{
+    const roads = [
+      node(1,0),node(2,500),node(3,1000),
+      way(100,[1,2],'滨河路主路',{oneway:'yes',expressway:'yes'}),
+      way(101,[2,3],'滨河路主路',{oneway:'yes'}),
+      node(11,500,45),node(12,1000,45),way(102,[11,12],'滨河路辅路',{oneway:'yes'}),
+    ];
+    const plan=x=>solve(roads,[{...closure,...point(x),tags:'主路 西向东'}],point(600,45),point(900,45),options);
+    assert.ok(plan(300).route);
+    assert.equal(plan(750).reason,'NO_CLEAR_CONNECTED_ROUTE');
   });
 
   test(platform+' keeps a separate road level open',()=>{
@@ -157,4 +217,42 @@ test('iOS carries blocked frontage edge keys into independent route validation',
   assert.ok(!keys.includes('102:23:22'));
   result.route.directedEdges[1] = '101:12:13';
   assert.equal(verifiedRoutes(result,review).length,0);
+});
+
+test('iOS keeps both G6 frontages open but closes the eastbound Xisanqi frontage',()=>{
+  const {cameras}=JSON.parse(readFileSync('cardududu-cameras.json','utf8'));
+  const review=verifyCameras(cameras);
+  for (const [tile,edges] of [
+    ['2326-800',[
+      [127693587,4712765534,610849414,false],[127693585,237546888,4711340630,false],
+      [1532514909,13962689987,610849379,true],[1534209617,6488326433,610850315,true]]],
+    ['2326-801',[
+      [174506843,1851806775,13961883705,false],[242595074,13961877926,1851806776,false],
+      [1531677547,13977412245,13961883706,false],[242595088,13961877961,13961877924,true]]],
+  ]) {
+    const {elements}=JSON.parse(gunzipSync(readFileSync('ios/Resources/local-road-tiles/'+tile+'.json.gz')));
+    const nodes=new Map(elements.filter(e=>e.type==='node').map(e=>[e.id,toGcj02(e)]));
+    for (const [way,u,v,open] of edges) {
+      const a=nodes.get(u), b=nodes.get(v);
+      const at=t=>({latitude:a.latitude+(b.latitude-a.latitude)*t,longitude:a.longitude+(b.longitude-a.longitude)*t});
+      const trip=points=>ios(elements,points,at(.4),at(.6),{snapLimitMeters:.2});
+      const key=[way,u,v].join(':');
+      assert.deepEqual(trip([]).route.directedEdges,[key]);
+      const result=trip(cameras);
+      if (open) {
+        assert.deepEqual(result.route?.directedEdges,[key]);
+        assert.equal(verifiedRoutes(result,review).length,1);
+      } else {
+        assert.equal(result.reason,'NO_CLEAR_CONNECTED_ROUTE',key);
+      }
+    }
+  }
+});
+
+test('iOS honors an explicit joint restriction even when the express road lacks a 主路 suffix',()=>{
+  const roads=[node(1,0),node(2,1000),way(100,[1,2],'北三环东路',{highway:'trunk',oneway:'yes'}),
+    node(11,0,45),node(12,1000,45),way(101,[11,12],'北三环东路辅路',{oneway:'yes'})];
+  const plan=(tags,y)=>ios(roads,[{...closure,name:'北三环东路',tags}],point(200,y),point(800,y),options);
+  assert.ok(plan('西向东 主路',45).route);
+  for (const y of [0,45]) assert.equal(plan('西向东 主辅路',y).reason,'NO_CLEAR_CONNECTED_ROUTE');
 });

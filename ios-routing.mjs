@@ -2,7 +2,6 @@ import { matchesDeparture } from './shared/utils/matches-departure.js';
 import { routeFromTileFiles, routeOnLocalRoads, maxRouteChoices } from './shared/engine/local-road-router.js';
 import { verifyCameras, verifiedRoutes } from './shared/utils/route-validation.js';
 import { exportCustomRoute } from './route-export.mjs';
-import { createJunctionIndex } from './shared/ios-junctions.js';
 
 function makeURL(endpoint, parameters) {
   const query = Object.entries(parameters)
@@ -10,13 +9,9 @@ function makeURL(endpoint, parameters) {
   return `${endpoint}?${query}`;
 }
 
-function fetchTile(path, index) {
+function fetchTile(path) {
   const source = __smartMapAsset(path);
-  return source == null ? { ok: false, status: 404 } : { ok: true, json: () => {
-    const tile = JSON.parse(source);
-    if (Array.isArray(tile.elements)) index.collect(tile.elements);
-    return tile;
-  }};
+  return source == null ? { ok: false, status: 404 } : { ok: true, json: () => JSON.parse(source) };
 }
 
 function nativeFetch(url) {
@@ -97,7 +92,6 @@ async function findExactPlace(name, key) {
 
 async function localRoute(cameras, origin, destination, originHeading, edgeWeights, review) {
   const options = { originHeading, alternativeCount: maxRouteChoices, edgeWeights };
-  const index = createJunctionIndex();
   const source = __smartMapAsset('./downloaded-road-network.json');
   let updated;
   if (source != null) {
@@ -109,14 +103,13 @@ async function localRoute(cameras, origin, destination, originHeading, edgeWeigh
       if ([origin, destination].every(within)) {
         updated = routeOnLocalRoads(elements, cameras, origin, destination, { ...options, snapLimitMeters: 240 });
         if (updated.route && !updated.blockers.length && verifiedRoutes(updated, review).length) {
-          index.collect(elements);
-          return {...updated, guide:index.steps};
+          return updated;
         }
       }
     } catch { /* An incomplete download must not disable the bundled network. */ }
   }
-  const bundled = await routeFromTileFiles(cameras, origin, destination, { ...options, fetchTile:path=>fetchTile(path,index) });
-  return updated && !updated.route && bundled.reason === 'OUTSIDE_LOCAL_COVERAGE' ? updated : {...bundled,guide:index.steps};
+  const bundled = await routeFromTileFiles(cameras, origin, destination, { ...options, fetchTile });
+  return updated && !updated.route && bundled.reason === 'OUTSIDE_LOCAL_COVERAGE' ? updated : bundled;
 }
 
 export async function resolveEndpointsForIOS(input, key) {
@@ -175,7 +168,6 @@ export async function planForIOS(input, key) {
   }
   const alternatives = verifiedRoutes(result, review).map(({coordinates, reviewPoints, bindings, ...metadata}) => ({
     ...metadata,
-    guidanceSteps: result.guide({...metadata,coordinates}),
     route: JSON.parse(exportCustomRoute({coordinates}, {originName, destinationName, source:'local'})),
     originCoordinate: origin, destinationCoordinate: destination,
     points: reviewPoints, blockerCount: 0, needsReview: false,

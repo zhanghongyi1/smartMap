@@ -24,9 +24,9 @@ node experiment-server.mjs
 
 iOS 用 JavaScriptCore 执行 `shared/` 里的小程序算路、复核、定位匹配和语音决策模块。Swift 保留原生地图、定位、语音合成、收藏、导入导出和后台进度。根目录的 `local-road-router.mjs` 和 `route-planner.mjs` 继续供 Web 实验使用。修改它们不会更新手机端。
 
-`shared/revision.txt` 记录本次导入的 smart-app 提交。需要升级时，在项目根目录执行 `python3 scripts/sync-smart-app.py smart-app`。这会更新共享模块、离线索引、点位和版本记录，保留 iOS 适配器 `shared/ios.js`。同步前需保证两个分支的路网清单一致。
+`shared/revision.txt` 记录最近一次算路同步所用的 smart-app 提交。执行 `python3 scripts/sync-smart-app.py smart-app --routing-only` 可同步算路、主辅路禁行、路线复核和路口引导模块，保留现有点位、离线索引、定位和语音适配。去掉 `--routing-only` 会一并更新其他共享模块、离线索引和点位。同步前应核对两个分支的路网清单。
 
-当前 iOS 分支和 Web 本地算路共用 `shared/engine/frontage.js`，主路禁行时只连带避让同向单行辅路。记录的小程序版本尚未包含此规则，逐点对比会在原先经过禁行辅路的路线出现差异。同步小程序代码会覆盖 iOS 算路和复核模块，同步后请复查 `node --test frontage-avoidance.test.mjs`。
+iOS 和 Web 本地算路共用 `shared/engine/frontage.js`。高速公路、城市快速路、高架道路和匝道不参与连带禁行。普通道路只连带同向、同层、重叠且名称或编号匹配的单行辅路。辅路独立禁行点仍生效。详见 [主辅路规则](ROUTING.md)。
 
 ## 验证
 

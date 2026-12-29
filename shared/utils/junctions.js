@@ -1,4 +1,4 @@
-// iOS presentation only. Read the verified directed path; never alter its topology,
+// Presentation only. Read the verified directed path; never alter its topology,
 // costs or legal exits. Distances are measured at nodes, as in the shared router.
 const clean = value => typeof value === 'string' ? value.replace(/[\x00-\x1F]/g,' ').trim() : '';
 const ramp = e => /^(motorway|trunk)_link$/.test(e.highway);

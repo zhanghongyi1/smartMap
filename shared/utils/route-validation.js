@@ -1,6 +1,7 @@
 const {maxRouteChoices} = require('../engine/local-road-router');
 const {createPointReviewer, createRouteReplay} = require('../engine/route-planner');
 
+const {createJunctionIndex} = require('./junctions');
 const {decisionTurns} = require('./road-ahead');
 
 function validPoint(p) {
@@ -16,7 +17,7 @@ function networkRevision(cameras) {
     const row = JSON.stringify([p.id,p.longitude,p.latitude,p.name,p.tags]);
     for (let i=0; i<row.length; i++) hash = Math.imul(hash ^ row.charCodeAt(i),16777619);
   }
-  return [9,require('./road-manifest').sourceSHA256,cameras.length,hash >>> 0].join('/');
+  return [11,require('./road-manifest').sourceSHA256,cameras.length,hash >>> 0].join('/');
 }
 
 function verifyCameras(cameras) {
@@ -70,10 +71,14 @@ function verifiedRoutes(result, review) {
     if (reviewPoints.some(p => p.matched)) continue;
     const replay = createRouteReplay(coordinates, roadNames, roadClasses, candidate);
     if (!replay) continue;
+    const turns = decisionTurns({coordinates,roadNames,turns:replay.turns,junctions:candidate.junctions,
+      trafficSignals:candidate.trafficSignals});
+    const signs = createJunctionIndex();
+    signs.collect(candidate.guidanceElements || []);
+    const guidanceSteps = signs.steps({coordinates,roadNames,turns,directedEdges,junctions:candidate.junctions});
     routes.push({
       coordinates, roadNames, roadClasses, roadLaneCounts, directedEdges, bindings, networkRevision:review.revision, roadSections:roadSections(roadNames,roadLaneCounts),
-      turns:decisionTurns({coordinates,roadNames,turns:replay.turns,junctions:candidate.junctions,
-        trafficSignals:candidate.trafficSignals}), distanceMeters:replay.length, durationSeconds:candidate.durationSeconds,
+      turns, guidanceSteps, distanceMeters:replay.length, durationSeconds:candidate.durationSeconds,
       junctions:candidate.junctions, trafficSignals:candidate.trafficSignals, segmentSeconds:candidate.segmentSeconds,
       baseSegmentSeconds:candidate.baseSegmentSeconds, weightsActive:!!candidate.weightsActive,
       congestionSeconds:Number.isFinite(candidate.congestionSeconds) ? Math.max(0,candidate.congestionSeconds) : 0,

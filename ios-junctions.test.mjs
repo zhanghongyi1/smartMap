@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createJunctionIndex} from './shared/ios-junctions.js';
+import {createJunctionIndex} from './shared/utils/junctions.js';
 import {createSession} from './shared/ios.js';
 import {simulationSpeedMetersPerSecond} from './shared/engine/route-planner.js';
 
